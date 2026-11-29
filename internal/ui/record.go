@@ -10,6 +10,7 @@ import (
 	"github.com/mevdschee/psr4win/internal/recorder"
 	"github.com/mevdschee/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/co"
+	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
 )
 
@@ -41,7 +42,7 @@ func (a *App) start() {
 	a.clear()
 	a.rec = steps.New(systemName(), appName+" "+a.version)
 	a.recorder = recorder.New(a.rec, recorder.Options{
-		Area: a.cfg.Area, Format: a.cfg.Format, MaxShots: a.cfg.MaxShots,
+		Area: a.cfg.Area, Format: a.cfg.Format, Text: a.cfg.Typed,
 		Changed: a.changed, Log: a.logf,
 	})
 	a.setCompact(true)
@@ -275,6 +276,56 @@ func (a *App) listEvents() {
 			a.editStep()
 		}
 	})
+	// A right click on a step, or Shift+F10 or the menu key in the list.
+	a.wnd.On().WmContextMenu(func(p ui.WmContextMenu) {
+		if p.RightClickedWindow() == a.list.Hwnd() {
+			l := uintptr(p.Raw.LParam)
+			a.stepMenu(win.POINT{X: int32(int16(l)), Y: int32(int16(l >> 16))})
+		}
+	})
+}
+
+// stepMenu shows the menu of a step: of the one at a place on the screen
+// that was right-clicked, or of the selected one when the menu is asked for
+// with the keyboard, which is at -1,-1.
+func (a *App) stepMenu(at win.POINT) {
+	if a.state != stopped {
+		return
+	}
+	h := a.list.Hwnd()
+	i := a.selected()
+	if at.X == -1 && at.Y == -1 {
+		if i < 0 {
+			return
+		}
+		var rc win.RECT // LVIR_BOUNDS
+		h.SendMessage(co.LVM_GETITEMRECT, win.WPARAM(i), win.LPARAM(ptr(&rc)))
+		at = win.POINT{X: rc.Left + a.px(24), Y: rc.Bottom}
+		h.ClientToScreenPt(&at)
+	} else {
+		hit := win.LVHITTESTINFO{Pt: at}
+		h.ScreenToClientPt(&hit.Pt)
+		h.SendMessage(co.LVM_HITTEST, 0, win.LPARAM(ptr(&hit)))
+		if hit.IItem < 0 {
+			return // below the last step
+		}
+		if i = int(hit.IItem); i != a.selected() {
+			a.selectStep(i)
+		}
+	}
+	menu, err := win.CreatePopupMenu()
+	if err != nil {
+		return
+	}
+	defer menu.DestroyMenu()
+	appendMenu(menu, mfString, uintptr(cmdEdit), "&Edit Description...\tF2")
+	appendMenu(menu, mfString, uintptr(cmdDelete), "&Delete\tDel")
+	switch id, _ := menu.TrackPopupMenu(co.TPM_RIGHTBUTTON|co.TPM_RETURNCMD, int(at.X), int(at.Y), a.wnd.Hwnd()); uint16(id) {
+	case cmdEdit:
+		a.editStep()
+	case cmdDelete:
+		a.deleteStep()
+	}
 }
 
 // step returns step i of the recording.

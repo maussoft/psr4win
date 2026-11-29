@@ -8,10 +8,15 @@ package recorder
 // program that owns the window, which can take a while, or forever when the
 // program hangs. So the asking is done by one thread of its own, and the
 // recorder waits for an answer only as long as it can afford.
+//
+// The same thread tells whether the typing goes into a password box, which
+// is asked of what has the focus.
 
 import (
 	"image"
 	"runtime"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -40,33 +45,69 @@ type lookup struct {
 const staleAfter = 2 * time.Second
 
 type access struct {
-	queue chan *lookup
+	queue chan func() // what the thread is to do
 	log   func(format string, args ...any)
+	pid   uint32 // of psr4win
 
-	uia      uintptr // IUIAutomation, 0 without
-	uiaFails int
+	mu     sync.Mutex
+	closed bool
+
+	// The rest belongs to the thread.
+	uia        uintptr // IUIAutomation, 0 without
+	pointFails int     // how often UI Automation could not tell what is at a point
+	noFocus    bool    // UI Automation cannot tell what has the focus
 }
 
-func newAccess(log func(string, ...any)) *access {
-	a := &access{queue: make(chan *lookup, 16), log: log}
+func newAccess(pid uint32, log func(string, ...any)) *access {
+	a := &access{queue: make(chan func(), 32), log: log, pid: pid}
 	go a.run()
 	return a
 }
 
-// ask puts a question in the queue. It returns nil when the queue is full,
-// which is when a program keeps the thread waiting.
-func (a *access) ask(pt point) *lookup {
-	l := &lookup{pt: pt, asked: time.Now(), done: make(chan element, 1)}
+// put gives the thread something to do. It reports false when the queue is
+// full, which is when a program keeps the thread waiting, and after close.
+func (a *access) put(fn func()) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return false
+	}
 	select {
-	case a.queue <- l:
-		return l
+	case a.queue <- fn:
+		return true
 	default:
-		return nil
+		return false
 	}
 }
 
-// close ends the thread, after the questions that are in the queue.
-func (a *access) close() { close(a.queue) }
+// ask puts the question what is at a point in the queue. It returns nil
+// when the queue is full.
+func (a *access) ask(pt point) *lookup {
+	l := &lookup{pt: pt, asked: time.Now(), done: make(chan element, 1)}
+	ok := a.put(func() {
+		var el element
+		if time.Since(l.asked) < staleAfter {
+			el = a.find(l.pt)
+			a.log("element at %d,%d: %q (%s) class %q id %q rect %v, %s in %v", l.pt.x, l.pt.y,
+				el.name, el.kind, el.class, el.id, el.rect, el.source, time.Since(l.asked).Round(time.Millisecond))
+		}
+		l.done <- el
+	})
+	if !ok {
+		return nil
+	}
+	return l
+}
+
+// close ends the thread, after what is in the queue.
+func (a *access) close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.closed {
+		a.closed = true
+		close(a.queue)
+	}
+}
 
 func (a *access) run() {
 	runtime.LockOSThread()
@@ -76,14 +117,8 @@ func (a *access) run() {
 	}
 	a.uia = createAutomation()
 	a.log("accessibility: UI Automation %v", a.uia != 0)
-	for l := range a.queue {
-		var el element
-		if time.Since(l.asked) < staleAfter {
-			el = a.find(l.pt)
-			a.log("element at %d,%d: %q (%s) class %q id %q rect %v, %s in %v", l.pt.x, l.pt.y,
-				el.name, el.kind, el.class, el.id, el.rect, el.source, time.Since(l.asked).Round(time.Millisecond))
-		}
-		l.done <- el
+	for fn := range a.queue {
+		fn()
 	}
 	if a.uia != 0 {
 		comCall(a.uia, vtRelease)
@@ -99,7 +134,7 @@ func (a *access) find(pt point) (el element) {
 			el = element{}
 		}
 	}()
-	if a.uia != 0 {
+	if a.uia != 0 && a.pointFails < 3 {
 		if el, ok := a.fromAutomation(pt); ok {
 			return el
 		}
@@ -119,6 +154,7 @@ type guid struct {
 var (
 	clsidCUIAutomation  = guid{0xff48dba4, 0x60ef, 0x4201, [8]byte{0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}}
 	clsidCUIAutomation8 = guid{0xe22ad333, 0xb25f, 0x460c, [8]byte{0x83, 0xd0, 0x05, 0x81, 0x10, 0x73, 0x95, 0xc9}}
+	iidIAccessible      = guid{0x618736e0, 0x3c3d, 0x11cf, [8]byte{0x81, 0x0c, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	iidIUIAutomation    = guid{0x30cbe57d, 0xd9d0, 0x452a, [8]byte{0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}}
 	iidIUIAutomation2   = guid{0x34723aff, 0x0c9d, 0x49d0, [8]byte{0x98, 0x96, 0x7a, 0xb5, 0x2d, 0xf8, 0xcd, 0x8a}}
 )
@@ -131,6 +167,7 @@ const (
 
 	// IUIAutomation and IUIAutomation2
 	vtElementFromPoint      = 7
+	vtGetFocusedElement     = 8
 	vtPutConnectionTimeout  = 61
 	vtPutTransactionTimeout = 63
 
@@ -145,6 +182,8 @@ const (
 	// IAccessible
 	vtAccName     = 10
 	vtAccRole     = 13
+	vtAccState    = 14
+	vtAccFocus    = 18
 	vtAccLocation = 22
 )
 
@@ -184,12 +223,10 @@ func (a *access) fromAutomation(pt point) (element, bool) {
 	var elem uintptr
 	hr := comCall(a.uia, vtElementFromPoint, pt.pack(), uintptr(unsafe.Pointer(&elem)))
 	if failed(hr) || elem == 0 {
-		// Wine has UI Automation, but not this part of it.
+		// Wine has UI Automation, but not this part of it. After a few
+		// times it is not asked again.
 		if uint32(hr) == eNotImpl {
-			if a.uiaFails++; a.uiaFails >= 3 {
-				comCall(a.uia, vtRelease)
-				a.uia = 0
-			}
+			a.pointFails++
 		}
 		return element{}, false
 	}
@@ -249,7 +286,10 @@ type variant struct {
 	_   uintptr
 }
 
-const vtI4 = 3
+const (
+	vtI4       = 3
+	vtDispatch = 9
+)
 
 func fromAccessible(pt point) element {
 	if procAccessibleObjectFromPoint.Find() != nil {
@@ -284,4 +324,137 @@ func fromAccessible(pt point) element {
 		el.rect = image.Rect(int(x), int(y), int(x+cx), int(y+cy))
 	}
 	return el
+}
+
+// ---- what has the focus ----
+
+const (
+	wmNull          = 0x0000
+	smtoAbortIfHung = 0x0002
+	esPassword      = 0x0020
+	objidClient     = 0xFFFFFFFC
+	stateProtected  = 0x20000000 // STATE_SYSTEM_PROTECTED
+
+	// pingTime is how long a program gets to show that it listens, in
+	// milliseconds.
+	pingTime = 100
+)
+
+// secret tells whether what is typed now is not for the recording: it goes
+// into a password box, or it cannot be told where it goes. The doubt is
+// against showing it. why is for the log.
+//
+// A program tells what its boxes are for; one that draws everything itself
+// without telling Windows, like a terminal or a remote desktop, has no
+// password boxes that anybody can see.
+func (a *access) secret() (secret bool, why string) {
+	defer func() {
+		if r := recover(); r != nil {
+			a.log("accessibility: %v", r)
+			secret, why = true, "it could not be asked"
+		}
+	}()
+	hwnd := focusWindow()
+	if hwnd == 0 {
+		return true, "no window has the focus"
+	}
+	if windowProcess(hwnd) == a.pid {
+		return true, "psr4win has the focus"
+	}
+	// A program that is busy has not seen the keys before this one. One of
+	// those can be Tab, on its way to move the focus to a password box.
+	var result uintptr
+	if ok, _, _ := procSendMessageTimeoutW.Call(hwnd, wmNull, 0, 0, smtoAbortIfHung, pingTime, uintptr(unsafe.Pointer(&result))); ok == 0 {
+		return true, "the program does not answer"
+	}
+	// An edit box of Windows itself says it in its style.
+	class := className(hwnd)
+	if c := strings.ToLower(class); (strings.Contains(c, "edit") || strings.Contains(c, "textbox")) && windowStyle(hwnd)&esPassword != 0 {
+		return true, "a password box (" + class + ")"
+	}
+	// UI Automation knows of every kind of program. When it gives no
+	// answer the older way is tried, and without an answer of that either
+	// nothing is known.
+	if a.uia != 0 && !a.noFocus {
+		if password, ok := a.focusAutomation(); ok && password {
+			return true, "a password box (uia, in " + class + ")"
+		} else if ok {
+			return false, "uia, in " + class
+		}
+	}
+	if password, ok := focusAccessible(hwnd); ok && password {
+		return true, "a password box (msaa, in " + class + ")"
+	} else if ok {
+		return false, "msaa, in " + class
+	}
+	return true, "nothing tells what has the focus in " + class
+}
+
+// focusAutomation asks UI Automation whether what has the focus is a
+// password box.
+func (a *access) focusAutomation() (password, ok bool) {
+	var elem uintptr
+	hr := comCall(a.uia, vtGetFocusedElement, uintptr(unsafe.Pointer(&elem)))
+	if failed(hr) || elem == 0 {
+		a.log("accessibility: no element with the focus (%#x)", uint32(hr))
+		if uint32(hr) == eNotImpl {
+			a.noFocus = true // Wine
+		}
+		return false, false
+	}
+	defer comCall(elem, vtRelease)
+	var is int32
+	if hr := comCall(elem, vtCurrentIsPassword, uintptr(unsafe.Pointer(&is))); failed(hr) {
+		a.log("accessibility: the element with the focus does not tell what it is (%#x)", uint32(hr))
+		if uint32(hr) == eNotImpl {
+			a.noFocus = true // Wine
+		}
+		return false, false
+	}
+	return is != 0, true
+}
+
+// focusAccessible asks the same of Microsoft Active Accessibility: from
+// the window down to the part of it that has the focus, which is a
+// password box when it is protected.
+func focusAccessible(hwnd uintptr) (password, ok bool) {
+	if procAccessibleObjectFromWindow.Find() != nil {
+		return false, false
+	}
+	var acc uintptr
+	hr, _, _ := procAccessibleObjectFromWindow.Call(hwnd, objidClient, uintptr(unsafe.Pointer(&iidIAccessible)), uintptr(unsafe.Pointer(&acc)))
+	if hr != 0 || acc == 0 {
+		return false, false
+	}
+	child := variant{vt: vtI4} // the object itself
+	for depth := 0; depth < 16; depth++ {
+		var focus variant
+		if hr := comCall(acc, vtAccFocus, uintptr(unsafe.Pointer(&focus))); hr != 0 {
+			break // nothing in it has the focus: it has it itself
+		}
+		var next uintptr
+		switch {
+		case focus.vt == vtDispatch && focus.val != 0:
+			comCall(focus.val, vtQueryInterface, uintptr(unsafe.Pointer(&iidIAccessible)), uintptr(unsafe.Pointer(&next)))
+		case focus.vt == vtI4:
+			child = focus // a part without an object of its own, or itself
+		}
+		procVariantClear.Call(uintptr(unsafe.Pointer(&focus)))
+		if next == 0 {
+			break
+		}
+		if next == acc {
+			comCall(next, vtRelease)
+			break
+		}
+		comCall(acc, vtRelease)
+		acc = next
+	}
+	defer comCall(acc, vtRelease)
+	var state variant
+	if hr := comCall(acc, vtAccState, uintptr(unsafe.Pointer(&child)), uintptr(unsafe.Pointer(&state))); failed(hr) || state.vt != vtI4 {
+		procVariantClear.Call(uintptr(unsafe.Pointer(&state)))
+		return false, false
+	}
+	return state.val&stateProtected != 0, true
 }

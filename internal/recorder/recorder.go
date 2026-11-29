@@ -21,9 +21,9 @@ import (
 
 // Options are the settings of a recording.
 type Options struct {
-	Area     string // what a screenshot shows: config.AreaScreen and so on
-	Format   string // of the screenshots: config.FormatPNG or config.FormatJPEG
-	MaxShots int    // how many screenshots are kept
+	Area   string // what a screenshot shows: config.AreaScreen and so on
+	Format string // of the screenshots: config.FormatPNG or config.FormatJPEG
+	Text   bool   // what is typed is recorded, unless it is a password
 
 	// Changed is called when a step was added or changed. It is called
 	// from other threads than the one of the window and must not wait.
@@ -65,9 +65,13 @@ type Recorder struct {
 	encoders chan struct{}               // limits how many screenshots are made at a time
 	pointer  atomic.Pointer[image.Point] // where the pointer was at the last step
 
+	text bool // what is typed is recorded as text
+
 	// The rest belongs to the thread of the hooks.
 	keys     steps.Keys      // the keyboard input that is not a step yet
 	keysWnd  uintptr         // the window it went to
+	typing   *typing         // the run of typed text that is not decided on yet
+	dead     rune            // the accent of a dead key that waits for its letter
 	down     map[uint32]bool // the keys that are held, to tell a repeat
 	winAlone bool            // the Windows key is down and nothing else was pressed
 	timer    uintptr         // ends the keyboard input after a pause
@@ -109,6 +113,7 @@ func New(rec *steps.Recording, opts Options) *Recorder {
 		ended: make(chan struct{}), calls: make(chan func(), 16),
 		encoders: make(chan struct{}, max(1, runtime.NumCPU()-1)),
 		down:     map[uint32]bool{},
+		text:     opts.Text && canType(),
 	}
 }
 
@@ -155,9 +160,9 @@ func (r *Recorder) run(ready chan<- error) {
 		ready <- fmt.Errorf("cannot listen to the keyboard: %w", err)
 		return
 	}
-	r.access = newAccess(r.log)
+	r.access = newAccess(r.pid, r.log)
 	current.Store(r)
-	r.log("recording: area %s, format %s", r.opts.Area, r.opts.Format)
+	r.log("recording: area %s, format %s, text %v", r.opts.Area, r.opts.Format, r.text)
 	ready <- nil
 
 	for {
@@ -167,7 +172,7 @@ func (r *Recorder) run(ready chan<- error) {
 		}
 		switch {
 		case m.message == wmTimer && m.hwnd == 0 && m.wParam == r.timer:
-			r.safely(func() { r.flushKeys(nil) })
+			r.safely(func() { r.flushKeys(nil, nil) })
 		case m.message == wmCall && m.hwnd == 0:
 			r.runCalls()
 		}
@@ -175,7 +180,7 @@ func (r *Recorder) run(ready chan<- error) {
 	current.Store(nil)
 	procUnhookWindowsHookEx.Call(mouse)
 	procUnhookWindowsHookEx.Call(keys)
-	r.safely(func() { r.flushKeys(nil) })
+	r.safely(func() { r.flushKeys(nil, nil) })
 	r.access.close()
 	r.log("recording stopped")
 }
@@ -223,7 +228,7 @@ func (r *Recorder) Pause(pause bool) {
 	r.paused.Store(pause)
 	if pause {
 		r.call(func() {
-			r.flushKeys(nil)
+			r.flushKeys(nil, nil)
 			r.last, r.wheel, r.winAlone = nil, nil, false
 		})
 	}
@@ -323,6 +328,9 @@ func (r *Recorder) press(button string, e *mouseEvent) {
 	hwnd := windowFromPoint(e.pt)
 	r.winAlone, r.wheel = false, nil
 	if r.own(hwnd) {
+		// A click on psr4win is not a step, but it ends the keyboard input,
+		// while it is still known where that went.
+		r.flushKeys(nil, r.final(start.Add(hookTime)))
 		r.last = nil
 		return
 	}
@@ -337,8 +345,9 @@ func (r *Recorder) press(button string, e *mouseEvent) {
 			return
 		}
 	}
+	final := r.final(start.Add(hookTime)) // asked while the screenshot is taken
 	frame := r.capture(r.area(e.pt.image(), hwnd), &e.pt)
-	r.flushKeys(frame) // what was typed before this click is in the same screenshot
+	r.flushKeys(frame, final) // what was typed before this click is in the same screenshot
 	target, exe := r.target(hwnd, true)
 	step := r.add(steps.Action{Kind: steps.Click, Button: button}, target, &e.pt)
 	look := r.ask(e.pt, start)
@@ -393,7 +402,7 @@ func (r *Recorder) turn(horizontal bool, delta int16, e *mouseEvent) {
 		return
 	}
 	frame := r.capture(r.area(e.pt.image(), hwnd), &e.pt)
-	r.flushKeys(frame)
+	r.flushKeys(frame, nil)
 	target, exe := r.target(hwnd, false)
 	step := r.add(steps.Action{Kind: steps.Wheel, Wheel: dir}, target, &e.pt)
 	r.finish(step, frame, nil, e.pt.image(), image.Rectangle{}, 96, exe)
@@ -415,10 +424,10 @@ func mods() steps.Mods {
 	return m
 }
 
-// key handles a key that goes down or up. What is typed is not recorded,
-// only that there was typing, and the keys that do something: see
-// steps.Keys. Like a click, a key that does something is handled before
-// the program gets it.
+// key handles a key that goes down or up. The keys that do something are
+// recorded by their names and what is typed as text, or as no more than
+// that there was typing: see steps.Keys and typing. Like a click, a key
+// that does something is handled before the program gets it.
 func (r *Recorder) key(msg uint32, e *keyEvent) {
 	vk := e.vk
 	windowsKey := vk == vkLWin || vk == vkRWin
@@ -428,7 +437,7 @@ func (r *Recorder) key(msg uint32, e *keyEvent) {
 		if windowsKey && r.winAlone {
 			r.winAlone = false
 			if fg := foreground(); !r.own(fg) {
-				r.input(fg, "Win", steps.KeyAction)
+				r.input(fg, "Win", steps.KeyAction, nil)
 			}
 		}
 		return
@@ -447,23 +456,38 @@ func (r *Recorder) key(msg uint32, e *keyEvent) {
 	if r.own(fg) || repeat && kind == steps.KeyAction {
 		return
 	}
-	r.input(fg, name, kind)
+	r.input(fg, name, kind, e)
 }
 
-// input adds a key to the keyboard input of a window.
-func (r *Recorder) input(hwnd uintptr, name string, kind steps.KeyKind) {
+// input adds a key to the keyboard input of a window. e is the key, of a
+// key that types.
+func (r *Recorder) input(hwnd uintptr, name string, kind steps.KeyKind, e *keyEvent) {
 	if hwnd != r.keysWnd {
-		r.flushKeys(nil) // what went to another window is a step of its own
+		r.flushKeys(nil, nil) // what went to another window is a step of its own
+		if r.text {
+			// A browser tells what has the focus only from when it is
+			// first asked. This asks, so it knows by the time it matters.
+			r.access.put(func() { r.access.secret() })
+		}
 	}
 	r.keysWnd = hwnd
 	r.last, r.wheel = nil, nil
-	if kind == steps.KeyTyping {
-		r.keys.Type()
-	} else {
+	if kind != steps.KeyTyping {
+		r.dead = 0
+	}
+	switch {
+	case kind == steps.KeyTyping:
+		r.typed(e)
+	case name == "Backspace" && r.keys.Erase():
+		// It took the last character of the typing away.
+	default:
+		// The key can move the focus, which ends the run of typing. It is
+		// held up to ask where the typing went while that can be told.
+		r.seal(r.final(time.Now().Add(keyTime)))
 		r.keys.Press(name)
 	}
 	if kind == steps.KeyAction {
-		r.flushKeys(nil)
+		r.flushKeys(nil, nil)
 		return
 	}
 	// Typing becomes a step when it pauses.
@@ -471,12 +495,14 @@ func (r *Recorder) input(hwnd uintptr, name string, kind steps.KeyKind) {
 }
 
 // flushKeys makes a step of the keyboard input so far. frame is the
-// screenshot for it when there is one already.
-func (r *Recorder) flushKeys(frame *steps.Frame) {
+// screenshot for it when there is one already, and final the last check of
+// the typing that goes on, when what ends it is held up for that.
+func (r *Recorder) flushKeys(frame *steps.Frame, final *verdict) {
 	if r.timer != 0 {
 		procKillTimer.Call(0, r.timer)
 		r.timer = 0
 	}
+	r.seal(final)
 	if r.keys.Empty() {
 		return
 	}
@@ -628,7 +654,6 @@ func (r *Recorder) finish(step *steps.Step, frame *steps.Frame, look *lookup, at
 		}
 		<-r.encoders
 		r.waiting.Add(-int64(len(frame.Pix)))
-		r.rec.Limit(r.opts.MaxShots)
 		r.changed()
 	}()
 }
@@ -672,7 +697,6 @@ func (r *Recorder) Comment(text string, frame *steps.Frame, mark image.Rectangle
 		}
 		<-r.encoders
 		r.waiting.Add(-int64(len(frame.Pix)))
-		r.rec.Limit(r.opts.MaxShots)
 		r.changed()
 	}()
 }

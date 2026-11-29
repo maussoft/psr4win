@@ -23,14 +23,11 @@ const (
 	TypeRTF    = "rtf"
 )
 
-// MaxShotsLimit is the highest number of screenshots that can be kept.
-const MaxShotsLimit = 999
-
 // Settings is everything that is remembered between runs.
 type Settings struct {
-	Area     string `json:"area"`
-	Format   string `json:"format"`
-	MaxShots int    `json:"maxShots"` // older screenshots are dropped
+	Area   string `json:"area"`
+	Format string `json:"format"`
+	Typed  bool   `json:"typed"` // what is typed is recorded, unless it is a password
 
 	OpenSaved bool   `json:"openSaved"` // open the file after saving it
 	SaveDir   string `json:"saveDir"`   // the folder of the last file
@@ -51,7 +48,7 @@ type Settings struct {
 
 // Default returns the settings of a first run.
 func Default() *Settings {
-	return &Settings{Area: AreaScreen, Format: FormatPNG, MaxShots: 100, OpenSaved: true, SaveType: TypeHTML}
+	return &Settings{Area: AreaScreen, Format: FormatPNG, Typed: true, OpenSaved: true, SaveType: TypeHTML}
 }
 
 // Dir returns the folder of the settings file.
@@ -88,9 +85,6 @@ func (s *Settings) Check() {
 	}
 	if s.SaveType != TypeHTML && s.SaveType != TypeRTF {
 		s.SaveType = d.SaveType
-	}
-	if s.MaxShots < 1 || s.MaxShots > MaxShotsLimit {
-		s.MaxShots = d.MaxShots
 	}
 }
 

@@ -14,7 +14,8 @@ you save you can look at every step, change its description and delete the
 steps that are not for others to see.
 
 There is no account and nothing is sent anywhere. psr4win listens to the mouse
-and the keyboard only while it records, and what you type is never recorded.
+and the keyboard only while it records. What you type is in the recording,
+except what goes into a password box; a setting turns that off.
 
 ## Features
 
@@ -27,15 +28,19 @@ and the keyboard only while it records, and what you type is never recorded.
 - Descriptions like `Left click on "Save" (button) in "Save As"`. Windows tells
   what is under the pointer, through UI Automation and, for older programs,
   Microsoft Active Accessibility.
-- Keyboard input without the text: `Keyboard input in "Untitled - Notepad"
-  [... Tab x2 ... Enter]`. The dots stand for typing. Only the keys that do
-  something have a name: Enter, Esc, Tab, the arrows, the function keys and
-  shortcuts like Ctrl+S.
+- Keyboard input with what was typed: `Keyboard input in "Log in" ["maurits"
+  Tab ... Enter]`. The text is between quotes and the keys that do something
+  have a name: Enter, Esc, Tab, the arrows, the function keys and shortcuts
+  like Ctrl+S. What goes into a password box is left out: the dots stand for
+  typing that is not shown.
 - Add Comment: drag a rectangle around what you mean on the screen and write
   what is wrong with it.
 - Pause and resume.
 - After Stop Record: the list of steps, with the screenshot of the selected
-  one. F2 changes the description of a step, Del deletes it.
+  one. F2 changes the description of a step and Del deletes it; a right click
+  on a step offers both.
+- No maximum number of screenshots. Problem Steps Recorder kept the last 25,
+  or the number in its settings, and did not tell when it dropped the others.
 - Save as a web page (HTML) or as rich text (RTF).
 - Screenshots of the screen with the pointer, of all screens or of only the
   window, as PNG (sharp) or JPEG (smaller files).
@@ -68,10 +73,9 @@ What becomes a step:
   does something is in the screenshot as it was before the key, like a click.
 
 Stop Record brings the whole window back with the steps. Closing the bar stops
-the recording too, and asks whether to save it before psr4win exits. psr4win
-keeps the last 100 screenshots (a number you can change in the settings): in a
-longer recording the oldest steps keep their description and lose their
-screenshot.
+the recording too, and asks whether to save it before psr4win exits. Every
+step keeps its screenshot, however long the recording is. It is kept in memory
+until you save it; the status bar tells how large it is.
 
 Things to know:
 
@@ -83,9 +87,31 @@ Things to know:
   one picture to Windows, and a click there is described by its window alone.
 - The names of buttons and windows are in the language of the program. The
   rest of a description is in English.
-- Before you send a recording, look through the screenshots: they show
-  everything that was on the screen. Delete the steps that show too much, or
-  set "Screenshots show" to "The window" before you record.
+- Before you send a recording, look through the steps: the screenshots show
+  everything that was on the screen and the descriptions what was typed.
+  Delete the steps that show too much, or set "Screenshots show" to "The
+  window" before you record.
+
+### What is typed
+
+The text of keyboard input is what the keys type, in the keyboard layout of
+the window. Backspace takes the last character out of it again. What is
+pasted, picked from suggestions or made by an input method (as for Chinese or
+Japanese) is not typed, and not in the text.
+
+While you type, psr4win asks Windows what has the focus. The text is shown
+when every answer was that it is not a password box, from the first character
+to the key or the click that can move the focus (which waits a moment for the
+last answer). In any doubt it shows dots: a password box, a program that is
+too busy to answer, typing that is over before it could be asked.
+
+That goes by what a program tells Windows. The programs of Windows itself,
+browsers and most others tell what a password box is. A program that draws
+its whole window itself does not: a terminal that asks for a password, a
+remote desktop or a virtual machine, a game, many Java programs. Before you
+type a password there, turn off "Record what is typed" in the settings, or
+pause the recording. And afterwards you can change the description of a step
+or delete it.
 
 ## The file
 
@@ -121,6 +147,7 @@ of either.
 | Ctrl+S             | Save As                                 |
 | F2, Enter          | Edit the description of the step        |
 | Del                | Delete the step                         |
+| Shift+F10, Menu    | The menu of the step                    |
 | Ctrl+W             | Close the window                        |
 | F1                 | Help                                    |
 
@@ -178,8 +205,8 @@ It runs on 64-bit Windows 10 and 11.
 
 ## Data
 
-Settings (what the screenshots show, their format and number, the window
-position and the folder of the last file) are in
+Settings (what the screenshots show, their format, whether what is typed is
+recorded, the window position and the folder of the last file) are in
 `%APPDATA%\psr4win\settings.json`. A recording is kept in memory until you save
 it; nothing is written to disk before that. The only network access is the
 update check you start yourself.

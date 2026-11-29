@@ -261,29 +261,6 @@ func (r *Recording) SetText(i int, text string) {
 	}
 }
 
-// DroppedNote is why a step lost its screenshot to Limit.
-const DroppedNote = "The screenshot was dropped, because only the last ones are kept."
-
-// Limit keeps the screenshots of the last max steps that have one and
-// drops the older ones, so a long recording does not fill the memory.
-func (r *Recording) Limit(max int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if max < 1 {
-		return
-	}
-	n := 0
-	for i := len(r.steps) - 1; i >= 0; i-- {
-		s := r.steps[i]
-		if s.Image == nil && !s.Pending {
-			continue
-		}
-		if n++; n > max && s.Image != nil {
-			s.Image, s.Width, s.Height, s.Note = nil, 0, 0, DroppedNote
-		}
-	}
-}
-
 // Size returns the number of bytes of all screenshots together.
 func (r *Recording) Size() int64 {
 	r.mu.Lock()

@@ -53,6 +53,12 @@ var (
 	procGetDC                    = user32.NewProc("GetDC")
 	procReleaseDC                = user32.NewProc("ReleaseDC")
 	procGetDpiForWindow          = user32.NewProc("GetDpiForWindow")
+	procGetGUIThreadInfo         = user32.NewProc("GetGUIThreadInfo")
+	procSendMessageTimeoutW      = user32.NewProc("SendMessageTimeoutW")
+	procGetWindowLongW           = user32.NewProc("GetWindowLongW")
+	procGetKeyboardLayout        = user32.NewProc("GetKeyboardLayout")
+	procGetKeyState              = user32.NewProc("GetKeyState")
+	procToUnicodeEx              = user32.NewProc("ToUnicodeEx")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
@@ -63,6 +69,7 @@ var (
 	procGdiFlush           = gdi32.NewProc("GdiFlush")
 
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
+	procNormalizeString  = kernel32.NewProc("NormalizeString")
 
 	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
 	procCoUninitialize   = ole32.NewProc("CoUninitialize")
@@ -72,7 +79,8 @@ var (
 	procSysStringLen  = oleaut32.NewProc("SysStringLen")
 	procVariantClear  = oleaut32.NewProc("VariantClear")
 
-	procAccessibleObjectFromPoint = oleacc.NewProc("AccessibleObjectFromPoint")
+	procAccessibleObjectFromPoint  = oleacc.NewProc("AccessibleObjectFromPoint")
+	procAccessibleObjectFromWindow = oleacc.NewProc("AccessibleObjectFromWindow")
 
 	procDwmGetWindowAttribute = dwmapi.NewProc("DwmGetWindowAttribute")
 )
@@ -111,6 +119,13 @@ type mouseEvent struct {
 type keyEvent struct {
 	vk, scan, flags, time uint32
 	extra                 uintptr
+}
+
+// guiThreadInfo is GUITHREADINFO.
+type guiThreadInfo struct {
+	size, flags                                        uint32
+	active, focus, capture, menuOwner, moveSize, caret uintptr
+	caretRect                                          rect
 }
 
 type monitorInfo struct {
@@ -177,6 +192,7 @@ const (
 	vkControl  = 0x11
 	vkMenu     = 0x12
 	vkShift    = 0x10
+	vkCapital  = 0x14
 	vkLWin     = 0x5B
 	vkRWin     = 0x5C
 	vkRControl = 0xA3
@@ -226,6 +242,34 @@ func ancestor(hwnd, which uintptr) uintptr {
 func foreground() uintptr {
 	h, _, _ := procGetForegroundWindow.Call()
 	return h
+}
+
+// focusWindow returns the window that the keyboard types in: the one that
+// has the focus in the foreground.
+func focusWindow() uintptr {
+	gui := guiThreadInfo{size: uint32(unsafe.Sizeof(guiThreadInfo{}))}
+	if ok, _, _ := procGetGUIThreadInfo.Call(0, uintptr(unsafe.Pointer(&gui))); ok != 0 {
+		if gui.focus != 0 {
+			return gui.focus
+		}
+		if gui.active != 0 {
+			return gui.active
+		}
+	}
+	return foreground()
+}
+
+func windowThread(hwnd uintptr) uintptr {
+	if hwnd == 0 {
+		return 0
+	}
+	tid, _, _ := procGetWindowThreadProcessId.Call(hwnd, 0)
+	return tid
+}
+
+func windowStyle(hwnd uintptr) uint32 {
+	style, _, _ := procGetWindowLongW.Call(hwnd, ^uintptr(15)) // GWL_STYLE
+	return uint32(style)
 }
 
 func windowProcess(hwnd uintptr) uint32 {

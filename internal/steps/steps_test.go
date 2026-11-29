@@ -110,6 +110,65 @@ func TestKeys(t *testing.T) {
 	}
 }
 
+func TestKeysText(t *testing.T) {
+	var k Keys
+	k.Text("")
+	if !k.Empty() || k.Typing() || k.Erase() {
+		t.Fatal("empty text is typing")
+	}
+	// Text that is sealed to be shown, with what Backspace took out of it.
+	k.Text("helo")
+	k.Text("o")
+	if !k.Typing() || !k.Erase() || !k.Erase() {
+		t.Fatal("no typing to erase")
+	}
+	k.Text("lo wörld")
+	if got, want := k.String(), "..."; got != want {
+		t.Errorf("typing that goes on: got %q, want %q", got, want)
+	}
+	k.Seal(true)
+	k.Press("Tab")
+	// A password: sealed not to be shown.
+	k.Text("secret")
+	k.Seal(false)
+	k.Press("Tab")
+	// Typing that nobody sealed is not shown either.
+	k.Text("forgotten")
+	k.Press("Enter")
+	if got, want := k.String(), `"hello wörld" Tab ... Tab ... Enter`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if k.Typing() || k.Erase() {
+		t.Error("typing after a key")
+	}
+
+	// Backspace takes the typing away, and then is a key.
+	k.Reset()
+	k.Text("ab")
+	if !k.Erase() || !k.Erase() || k.Erase() || !k.Empty() {
+		t.Error("erasing all typing does not leave it empty")
+	}
+	k.Press("Backspace")
+	k.Text("c")
+	k.Seal(true)
+	if got, want := k.String(), `Backspace "c"`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	// Typing that is not shown, of two kinds, is one run of dots.
+	k.Reset()
+	k.Text("a")
+	k.Type()
+	k.Type()
+	k.Text("b")
+	k.Seal(false)
+	k.Text(`say "hi" `)
+	k.Seal(true)
+	if got, want := k.String(), `... "say "hi" "`; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestTypes(t *testing.T) {
 	for id, want := range map[int]string{50000: "button", 50004: "edit box", 50011: "menu item", 50032: "window", 50040: "app bar", 50041: "", 49999: "", 0: ""} {
 		if got := ControlType(id); got != want {
@@ -288,13 +347,6 @@ func TestRecording(t *testing.T) {
 		t.Errorf("step 0: %q", s.Text)
 	}
 
-	r.Limit(1) // only the last screenshot stays
-	if s, _ := r.Step(0); s.Image != nil || s.Note != DroppedNote {
-		t.Errorf("step 0 kept its screenshot: %q", s.Note)
-	}
-	if s, _ := r.Step(1); s.Image == nil {
-		t.Error("step 1 lost its screenshot")
-	}
 	r.Delete(0)
 	r.Delete(7)
 	if s, _ := r.Step(0); r.Len() != 2 || s.Text != "Typed the name" {

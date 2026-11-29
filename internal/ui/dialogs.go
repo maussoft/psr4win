@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"strconv"
 	"strings"
 	"unsafe"
 
@@ -99,7 +98,7 @@ func indexOf(list []string, value string) int {
 
 // showSettings shows the settings of the recordings to come.
 func (a *App) showSettings() {
-	wnd := newModal(a.wnd, ui.OptsModal().Title("Settings").Size(ui.Dpi(440, 204)))
+	wnd := newModal(a.wnd, ui.OptsModal().Title("Settings").Size(ui.Dpi(440, 194)))
 	const lx, fx, fw = 14, 164, 262
 	combo := func(y int, text string, selected int, texts ...string) *ui.ComboBox {
 		label(wnd, text, lx, y, fx-lx-4)
@@ -110,24 +109,13 @@ func (a *App) showSettings() {
 		"The screen with the pointer", "All screens", "The window")
 	format := combo(48, "Screenshot &format", indexOf(formats, a.cfg.Format),
 		"PNG (sharp)", "JPEG (smaller files)")
-	label(wnd, "&Keep the last", lx, 82, fx-lx-4)
-	keep := ui.NewEdit(wnd, ui.OptsEdit().Text(strconv.Itoa(a.cfg.MaxShots)).Position(ui.Dpi(fx, 82)).Width(ui.DpiX(56)).
-		CtrlStyle(co.ES_AUTOHSCROLL|co.ES_NUMBER))
-	label(wnd, "screenshots", fx+64, 82, 160)
-	open := checkBox(wnd, "&Open the file after saving it", lx, 118, 400, a.cfg.OpenSaved)
-	ok, _ := okCancel(wnd, 234, 164)
+	typed := checkBox(wnd, "&Record what is typed, but not in password boxes", lx, 82, 400, a.cfg.Typed)
+	open := checkBox(wnd, "&Open the file after saving it", lx, 108, 400, a.cfg.OpenSaved)
+	ok, _ := okCancel(wnd, 234, 154)
 	ok.On().BnClicked(func() {
-		n, err := strconv.Atoi(strings.TrimSpace(keep.Text()))
-		if err != nil || n < 1 || n > config.MaxShotsLimit {
-			wnd.Hwnd().MessageBox("Enter a number of screenshots between 1 and "+strconv.Itoa(config.MaxShotsLimit)+".",
-				appName, co.MB_ICONEXCLAMATION)
-			keep.Focus()
-			keep.SetSelection(0, -1)
-			return
-		}
 		a.cfg.Area = areas[max(0, min(area.SelectedIndex(), len(areas)-1))]
 		a.cfg.Format = formats[max(0, min(format.SelectedIndex(), len(formats)-1))]
-		a.cfg.MaxShots, a.cfg.OpenSaved = n, open.IsChecked()
+		a.cfg.Typed, a.cfg.OpenSaved = typed.IsChecked(), open.IsChecked()
 		a.cfg.Save(a.cfgDir)
 		closeModal(wnd)
 	})

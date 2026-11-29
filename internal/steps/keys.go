@@ -6,15 +6,17 @@ import (
 )
 
 // The keyboard input of a step is told like Problem Steps Recorder did:
-// "... Tab ... Enter". The dots stand for typing. The characters that are
-// typed are never recorded, only the keys that do something.
+// "... Tab ... Enter", with the keys that do something by their names.
+// Problem Steps Recorder never told what was typed: the dots stand for
+// typing. Here the text can be told too, as in `"hello" Tab ... Enter`,
+// and the dots are left for what is not to be shown, like a password.
 
 // KeyKind is what a key does to the text of the keyboard input.
 type KeyKind int
 
 const (
 	KeyModifier KeyKind = iota // Shift, Ctrl, Alt and Win: nothing by themselves
-	KeyTyping                  // a character: "..."
+	KeyTyping                  // a character: its text, or "..."
 	KeyNamed                   // a key that moves or edits, like Tab: its name
 	KeyAction                  // a key that does something, like Enter: its name, and the step ends
 )
@@ -141,26 +143,93 @@ func Combo(vk uint32, m Mods) (string, KeyKind) {
 	return b.String(), kind
 }
 
-// Keys collects the keyboard input of one step.
+// Keys collects the keyboard input of one step. Typing is in it as a run
+// of characters. A run stays open while the typing goes on, and is sealed
+// when it is known whether its text may be shown: text that went into a
+// password box is not, and shows as dots.
 type Keys struct {
 	parts []keyPart
 }
 
 type keyPart struct {
-	name  string // empty for typing
-	count int
+	name  string // of a key; empty for typing
+	count int    // how often the key was pressed
+	text  []rune // what was typed, of typing that may be shown
+	open  bool   // typing that goes on: not decided yet whether it is shown
+	shown bool   // typing whose text is shown
 }
 
-// Type adds the typing of a character.
-func (k *Keys) Type() { k.Press("") }
+// last returns the typing that goes on, or nil.
+func (k *Keys) last() *keyPart {
+	if n := len(k.parts); n > 0 && k.parts[n-1].open {
+		return &k.parts[n-1]
+	}
+	return nil
+}
 
-// Press adds a key by its name. The same key again is counted.
+// Type adds the typing of a character that is not shown. Typing that goes
+// on is not shown with it.
+func (k *Keys) Type() {
+	k.Seal(false)
+	if n := len(k.parts); n > 0 && k.parts[n-1].name == "" && !k.parts[n-1].shown {
+		return
+	}
+	k.parts = append(k.parts, keyPart{count: 1})
+}
+
+// Text adds characters to the typing that goes on.
+func (k *Keys) Text(s string) {
+	if s == "" {
+		return
+	}
+	p := k.last()
+	if p == nil {
+		k.parts = append(k.parts, keyPart{count: 1, open: true})
+		p = &k.parts[len(k.parts)-1]
+	}
+	p.text = append(p.text, []rune(s)...)
+}
+
+// Typing tells that there is typing that goes on.
+func (k *Keys) Typing() bool { return k.last() != nil }
+
+// Erase takes the last character from the typing that goes on, as
+// Backspace does. It reports false when there is none to take, and
+// Backspace is a key like any other.
+func (k *Keys) Erase() bool {
+	p := k.last()
+	if p == nil {
+		return false
+	}
+	p.text = p.text[:len(p.text)-1]
+	if len(p.text) == 0 {
+		k.parts = k.parts[:len(k.parts)-1]
+	}
+	return true
+}
+
+// Seal ends the typing that goes on. With show its text is shown, without
+// it the typing shows as dots.
+func (k *Keys) Seal(show bool) {
+	p := k.last()
+	if p == nil {
+		return
+	}
+	p.open, p.shown = false, show
+	if !show {
+		p.text = nil
+	}
+}
+
+// Press adds a key by its name. The same key again is counted. Typing that
+// still goes on is not shown: who shows it seals it first.
 func (k *Keys) Press(name string) {
+	k.Seal(false)
 	if n := len(k.parts); n > 0 && k.parts[n-1].name == name {
 		k.parts[n-1].count++
 		return
 	}
-	k.parts = append(k.parts, keyPart{name, 1})
+	k.parts = append(k.parts, keyPart{name: name, count: 1})
 }
 
 // Empty tells that no key was added.
@@ -169,13 +238,19 @@ func (k *Keys) Empty() bool { return len(k.parts) == 0 }
 // Reset removes the keys.
 func (k *Keys) Reset() { k.parts = nil }
 
-// String returns the keys as text, like "... Tab x2 ... Enter".
+// String returns the keys as text, like `"hello" Tab x2 ... Enter`: what
+// was typed between quotes, dots for typing that is not shown and the keys
+// by their names.
 func (k *Keys) String() string {
 	var out []string
 	for _, p := range k.parts {
 		switch {
+		case p.name == "" && p.shown:
+			out = append(out, `"`+string(p.text)+`"`)
 		case p.name == "":
-			out = append(out, "...")
+			if n := len(out); n == 0 || out[n-1] != "..." {
+				out = append(out, "...")
+			}
 		case p.count > 1:
 			out = append(out, p.name+" x"+strconv.Itoa(p.count))
 		default:

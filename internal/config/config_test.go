@@ -12,7 +12,7 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatalf("without a file: %+v", got)
 	}
 	s := Default()
-	s.Area, s.Format, s.MaxShots, s.OpenSaved, s.SaveType = AreaWindow, FormatJPEG, 25, false, TypeRTF
+	s.Area, s.Format, s.Typed, s.OpenSaved, s.SaveType = AreaWindow, FormatJPEG, false, false, TypeRTF
 	s.SaveDir, s.X, s.Width, s.Height, s.Maximized = `C:\Users\me\Documents`, 40, 800, 600, true
 	s.BarX, s.BarY, s.BarPlaced = 500, 8, true
 	if err := s.Save(dir); err != nil {
@@ -26,16 +26,17 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatalf("with a broken file: %+v", got)
 	}
 	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"width":640}`), 0o600)
-	if got := Load(dir); got.Area != AreaScreen || !got.OpenSaved || got.Width != 640 {
+	if got := Load(dir); got.Area != AreaScreen || !got.Typed || !got.OpenSaved || got.Width != 640 {
 		t.Fatalf("with a partial file: %+v", got)
 	}
 	// Values that make no sense give way to the defaults.
-	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"area":"moon","format":"gif","maxShots":0,"saveType":"doc"}`), 0o600)
-	if got, d := Load(dir), Default(); got.Area != d.Area || got.Format != d.Format || got.MaxShots != d.MaxShots || got.SaveType != d.SaveType {
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"area":"moon","format":"gif","saveType":"doc"}`), 0o600)
+	if got, d := Load(dir), Default(); got.Area != d.Area || got.Format != d.Format || got.SaveType != d.SaveType {
 		t.Fatalf("with a strange file: %+v", got)
 	}
-	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"maxShots":5000}`), 0o600)
-	if got := Load(dir); got.MaxShots != Default().MaxShots {
-		t.Fatalf("with too many screenshots: %+v", got)
+	// A setting that is no more, of an older version, is left alone.
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"maxShots":25,"typed":false}`), 0o600)
+	if got := Load(dir); got.Typed || got.Area != AreaScreen {
+		t.Fatalf("with a file of an older version: %+v", got)
 	}
 }

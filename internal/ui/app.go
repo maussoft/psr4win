@@ -609,7 +609,7 @@ func (a *App) update() {
 	}
 	message := a.message
 	if message == "" && a.state == stopped && n > 0 {
-		message = "Check that the screenshots show nothing that is not for others to see."
+		message = "Check that the steps and the screenshots show nothing that is not for others to see."
 	}
 	a.setStatus(" "+message, count, shot, total)
 }
