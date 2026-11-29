@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -82,8 +83,8 @@ func frames(w, h, n int) []*image.RGBA {
 }
 
 // TestDecode has ffmpeg play what the encoder made. Every picture has to
-// come out as it went in, to the last bit: the encoder goes by what the
-// decoder shows without checking it.
+// come out as the encoder takes it to come out, to the last bit: it
+// predicts the rest of the video from that.
 func TestDecode(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -104,27 +105,32 @@ func TestDecode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// What the encoder takes the decoder to make of each picture, and
+		// how far that is from the picture itself.
 		var want []byte
-		pcm, predicted, bytesIn := 0, 0, 0
+		worst, bytesIn := 99.0, 0
 		for i, img := range frames(w, h, n) {
 			if err := v.Add(img, time.Duration(500+100*(i%3))*time.Millisecond, "Step "+string(rune('A'+i%26)), "Text of step "+itoa(i+1)+" é"); err != nil {
 				t.Fatal(err)
 			}
 			e := v.enc
+			sum := 0.0
 			for y := 0; y < h; y++ {
-				want = append(want, e.y[y*e.mbw*16:y*e.mbw*16+w]...)
+				row := e.fy[y*e.mbw*16 : y*e.mbw*16+w]
+				want = append(want, row...)
+				for x, c := range row {
+					d := float64(c) - float64(e.y[y*e.mbw*16+x])
+					sum += d * d
+				}
 			}
-			for _, plane := range [][]byte{e.cb, e.cr} {
+			for _, plane := range [][]byte{e.fcb, e.fcr} {
 				for y := 0; y < h/2; y++ {
 					want = append(want, plane[y*e.mbw*8:y*e.mbw*8+w/2]...)
 				}
 			}
-			for _, p := range e.pcm {
-				if p {
-					pcm++
-				}
+			if sum > 0 {
+				worst = min(worst, 10*math.Log10(255*255*float64(w*h)/sum))
 			}
-			predicted += e.mbw * e.mbh
 			bytesIn += w * h * 3
 		}
 		if err := v.Close(); err != nil {
@@ -150,8 +156,12 @@ func TestDecode(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("%dx%d: %d pictures, %d KB (%.1f%% of the pixels), %d of %d macroblocks stored as they are",
-			w, h, n, info.Size()/1024, 100*float64(info.Size())/float64(bytesIn), pcm, predicted)
+		t.Logf("%dx%d: %d pictures, %d KB (%.2f%% of the pixels), the worst picture %.1f dB from what went in",
+			w, h, n, info.Size()/1024, 100*float64(info.Size())/float64(bytesIn), worst)
+		// Text stays sharp from about 38 dB.
+		if worst < 38 {
+			t.Errorf("%dx%d: a picture is %.1f dB from what went in", w, h, worst)
+		}
 
 		// What the file tells about itself.
 		probe, err := exec.LookPath("ffprobe")
@@ -188,6 +198,97 @@ func TestDecode(t *testing.T) {
 				t.Errorf("%dx%d: the subtitles do not have %q:\n%.300s", w, h, part, plain)
 			}
 		}
+	}
+}
+
+// TestScroll is a page that scrolls under a bar that stays, with a window
+// next to it that does not move: what scrolled is found again in the
+// picture before, which takes far fewer bits than encoding it anew.
+func TestScroll(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg to play the video with")
+	}
+	const w, h = 640, 480
+	rnd := rand.New(rand.NewSource(7))
+	page := image.NewRGBA(image.Rect(0, 0, 400, 4000))
+	draw.Draw(page, page.Rect, image.White, image.Point{}, draw.Src)
+	for y := 8; y < 4000; y += 11 { // lines of text, no two the same
+		for x := 10; x < 380; x++ {
+			if rnd.Intn(3) > 0 {
+				page.SetRGBA(x, y+rnd.Intn(7), color.RGBA{0x20, 0x20, byte(rnd.Intn(80)), 0xFF})
+			}
+		}
+	}
+	frame := func(scroll int, typed int) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Rect, image.NewUniform(color.RGBA{0x25, 0x6F, 0x95, 0xFF}), image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(0, 0, w, 40), image.NewUniform(color.RGBA{0x20, 0x20, 0x20, 0xFF}), image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(30, 40, 430, h-20), page, image.Pt(0, scroll), draw.Src)
+		draw.Draw(img, image.Rect(460, 80, 620, 300), image.NewUniform(color.RGBA{0xF0, 0xF0, 0xF0, 0xFF}), image.Point{}, draw.Src)
+		for i := 0; i < typed; i++ { // something else changes meanwhile
+			img.SetRGBA(470+i*3, 100, color.RGBA{0, 0, 0, 0xFF})
+		}
+		return img
+	}
+	// Down by a few lines, by a page, by an odd number, up again, and by
+	// more than a video can tell.
+	scrolls := []int{0, 100, 220, 221, 380, 360, 120, 121, 900, 1700, 1650}
+	size := func(move bool) (int64, []byte) {
+		path := filepath.Join(t.TempDir(), "scroll.mp4")
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := NewWriter(f, w, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []byte
+		for i, scroll := range scrolls {
+			if !move {
+				scroll = scrolls[i] / 1000 * 1000 // hardly scrolled at all
+			}
+			if err := v.Add(frame(scroll, i), time.Second, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			e := v.enc
+			for y := 0; y < h; y++ {
+				want = append(want, e.fy[y*e.mbw*16:y*e.mbw*16+w]...)
+			}
+			for _, plane := range [][]byte{e.fcb, e.fcr} {
+				for y := 0; y < h/2; y++ {
+					want = append(want, plane[y*e.mbw*8:y*e.mbw*8+w/2]...)
+				}
+			}
+		}
+		if err := v.Close(); err != nil {
+			t.Fatal(err)
+		}
+		info, _ := f.Stat()
+		f.Close()
+		got, err := exec.Command(ffmpeg, "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough", "-").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			frame := w*h + w*h/2
+			for i := range got {
+				if i >= len(want) || got[i] != want[i] {
+					t.Fatalf("picture %d differs at byte %d", i/frame, i%frame)
+				}
+			}
+			t.Fatalf("ffmpeg made %d bytes of pictures, want %d", len(got), len(want))
+		}
+		return info.Size(), got
+	}
+	scrolled, _ := size(true)
+	still, _ := size(false)
+	t.Logf("a page that scrolls: %d KB, the same page hardly scrolling: %d KB", scrolled/1024, still/1024)
+	// The first picture and the two scrolls that are too far are encoded
+	// anew; the others are found in the picture before.
+	if scrolled > 3*still {
+		t.Errorf("scrolling takes %d bytes, more than three times the %d without", scrolled, still)
 	}
 }
 
