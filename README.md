@@ -9,9 +9,11 @@ to whoever has to solve the problem. Written in Go with
 It works like the original: Start Record, do the steps that show the problem,
 Stop Record, Save. The differences are in what you get. The recording is one
 HTML file with the screenshots in it (or a rich text file for a word
-processor), not a ZIP with an MHT that only Internet Explorer opens. And before
-you save you can look at every step, change its description and delete the
-steps that are not for others to see.
+processor), not a ZIP with an MHT that only Internet Explorer opens. It tells
+what was typed, where the original only told that there was typing. It keeps
+the screenshot of every step, where the original dropped all but the last 25
+without saying so. And before you save you can look at every step, change its
+description and delete the steps that are not for others to see.
 
 There is no account and nothing is sent anywhere. psr4win listens to the mouse
 and the keyboard only while it records. What you type is in the recording,
@@ -112,6 +114,18 @@ remote desktop or a virtual machine, a game, many Java programs. Before you
 type a password there, turn off "Record what is typed" in the settings, or
 pause the recording. And afterwards you can change the description of a step
 or delete it.
+
+## Settings
+
+File, Settings has four settings. They are for the recordings to come, not
+for the one that is open.
+
+| Setting                                         | What it does                                                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Screenshots show                                | The screen with the pointer (the default), all screens, or only the window that is clicked or typed in |
+| Screenshot format                               | PNG (sharp, the default) or JPEG (smaller files)                                                       |
+| Record what is typed, but not in password boxes | On by default. Off, keyboard input is told as Problem Steps Recorder did: `[... Tab ... Enter]`         |
+| Open the file after saving it                   | On by default: the saved file opens in the browser or the word processor                               |
 
 ## The file
 
@@ -236,12 +250,15 @@ Under Wine psr4win records the programs that run in the same Wine, for example
 with `wine explorer /desktop=test,1280x800 psr4win.exe` and `wine explorer
 /desktop=test,1280x800 notepad`. Wine 9 has no windows that stay on top, so the
 bar goes behind the window you click in, it cannot keep the bar out of the
-screenshots, and it lacks the part of UI Automation that finds the element
-under the pointer, so the names come from Microsoft Active Accessibility.
+screenshots, and it lacks the parts of UI Automation that find the element
+under the pointer and tell what a password box is, so both come from
+Microsoft Active Accessibility.
 
-`PSR4WIN_LOG=steps.log` makes psr4win write down every step and what Windows
-told about the element under the pointer, which helps to find out why a step
-is not described well.
+`PSR4WIN_LOG=steps.log` makes psr4win write down every step, what Windows
+told about the element under the pointer and what it answered when asked
+whether the typing goes into a password box. That helps to find out why a
+step is not described well, or why typed text shows as dots. The log has the
+descriptions of the steps in it, so also the text that they show.
 
 The icon is `winres/icon.svg`. After changing it, run `go run ./tools/genicon`
 (needs Inkscape) to render the PNG files next to it.
@@ -272,9 +289,10 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
   of keys and of kinds of elements, the screenshots (marks, PNG and JPEG) and
   the HTML and RTF files. No user interface, tested on any platform.
 - `internal/recorder`: what records. `recorder.go` the mouse and keyboard
-  hooks and what becomes a step, `capture.go` the screenshots, `access.go`
-  what is under the pointer (UI Automation and Microsoft Active
-  Accessibility). Windows only.
+  hooks and what becomes a step, `typing.go` what the keys type and whether
+  that may be shown, `capture.go` the screenshots, `access.go` what is under
+  the pointer and whether a password box has the focus (UI Automation and
+  Microsoft Active Accessibility). Windows only.
 - `internal/ui`: the window. `app.go` the window and its commands, `record.go`
   starting and stopping, the bar and the list of steps, `preview.go` what the
   window draws, `overlay.go` marking the area of a comment, `files.go` saving,
