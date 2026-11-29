@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!--
+    The psr4win icon: a screen with the steps of a recording as lines of
+    text, and the red dot of a recorder. It is drawn in the colours of the
+    note4win icon and, like that one, has no backdrop and sits on a 16 unit
+    grid, so it stays readable at 16 px (one grid unit is one pixel there).
+    Rendered to PNG by tools/genicon.
+  -->
+  <defs>
+    <linearGradient id="screen" gradientUnits="userSpaceOnUse" x1="32" y1="48" x2="224" y2="176">
+      <stop offset="0" stop-color="#8AD4FB"/>
+      <stop offset="1" stop-color="#3FA3EA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- stand -->
+  <rect x="112" y="184" width="32" height="40" fill="#0B4F9E"/>
+  <rect x="64" y="208" width="128" height="16" rx="8" fill="#0B4F9E"/>
+
+  <!-- frame and screen -->
+  <rect x="16" y="32" width="224" height="160" rx="24" fill="#0B4F9E"/>
+  <rect x="32" y="48" width="192" height="128" rx="8" fill="url(#screen)"/>
+
+  <!-- steps -->
+  <rect x="48" y="64" width="64" height="16" rx="8" fill="#F4F7FA"/>
+  <rect x="48" y="96" width="48" height="16" rx="8" fill="#F4F7FA"/>
+  <rect x="48" y="128" width="64" height="16" rx="8" fill="#F4F7FA"/>
+
+  <!-- the red dot, on white -->
+  <circle cx="168" cy="112" r="48" fill="#F4F7FA"/>
+  <circle cx="168" cy="112" r="32" fill="#E5392F"/>
+</svg>
