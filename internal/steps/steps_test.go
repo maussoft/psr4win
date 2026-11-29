@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -107,6 +108,204 @@ func TestKeys(t *testing.T) {
 	k.Reset()
 	if !k.Empty() {
 		t.Error("not empty after Reset")
+	}
+}
+
+// shot adds a step with a grey screenshot of 640 by 360 to a recording.
+func shot(t *testing.T, r *Recording, format string) *Step {
+	t.Helper()
+	s := &Step{Action: Action{Kind: Click, Button: "Left"}, Text: "Left click", Pending: true}
+	r.Add(s)
+	f := &Frame{Pix: make([]byte, 640*360*4), Rect: image.Rect(100, 50, 740, 410)}
+	for i := range f.Pix {
+		f.Pix[i] = 0x80
+	}
+	if err := r.Shoot(s, f, format); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// grey tells that a pixel has the colour of the screenshots of shot, also
+// after JPEG had its way with it.
+func grey(c color.Color) bool {
+	r, g, b, _ := c.RGBA()
+	near := func(v uint32) bool { return v>>8 > 0x78 && v>>8 < 0x88 }
+	return near(r) && near(g) && near(b)
+}
+
+func black(c color.Color) bool {
+	r, g, b, _ := c.RGBA()
+	return r>>8 < 8 && g>>8 < 8 && b>>8 < 8
+}
+
+func TestBoxes(t *testing.T) {
+	for _, format := range []string{"png", "jpeg"} {
+		r := New("Windows", "psr4win test")
+		shot(t, r, format)
+		original, _ := r.Step(0)
+		if r.AddBox(0, image.Rect(700, 10, 800, 20)) || r.AddBox(0, image.Rectangle{}) || r.AddBox(1, image.Rect(0, 0, 9, 9)) || r.ClearBoxes(0) {
+			t.Errorf("%s: added a box outside the screenshot, or removed boxes that are not there", format)
+		}
+		// The second box sticks out of the screenshot and is cut off.
+		if !r.AddBox(0, image.Rect(100, 100, 200, 160)) || !r.AddBox(0, image.Rect(600, 300, 700, 400)) {
+			t.Fatalf("%s: did not add the boxes", format)
+		}
+		s, _ := r.Step(0)
+		want := []image.Rectangle{image.Rect(100, 100, 200, 160), image.Rect(600, 300, 640, 360)}
+		if len(s.Boxes) != 2 || s.Boxes[0] != want[0] || s.Boxes[1] != want[1] || !s.HasMask() {
+			t.Fatalf("%s: boxes %v, want %v", format, s.Boxes, want)
+		}
+		if !bytes.Equal(s.Image, original.Image) {
+			t.Fatalf("%s: a box changed the screenshot of the step", format)
+		}
+		data, got, err := s.Shot()
+		if err != nil || got != format || bytes.Equal(data, original.Image) {
+			t.Fatalf("%s: shot of %s, %v", format, got, err)
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pic := s.Picture()
+		for _, c := range []struct {
+			x, y  int
+			black bool
+		}{{150, 130, true}, {104, 104, true}, {196, 156, true}, {620, 340, true}, {639, 359, true},
+			{90, 130, false}, {150, 90, false}, {210, 130, false}, {150, 170, false}, {590, 340, false}, {320, 180, false}} {
+			if black(img.At(c.x, c.y)) != c.black || grey(img.At(c.x, c.y)) == c.black {
+				t.Errorf("%s: pixel %d,%d of the file: %v, black %v", format, c.x, c.y, img.At(c.x, c.y), c.black)
+			}
+			if black(pic.At(c.x, c.y)) != c.black {
+				t.Errorf("%s: pixel %d,%d of the picture: %v, black %v", format, c.x, c.y, pic.At(c.x, c.y), c.black)
+			}
+		}
+		// The files get the screenshot with the boxes, not the one of the step.
+		var html, rtf bytes.Buffer
+		if err := r.WriteHTML(&html); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.WriteRTF(&rtf, A4); err != nil {
+			t.Fatal(err)
+		}
+		enc := base64.StdEncoding.EncodeToString
+		if !strings.Contains(html.String(), enc(data)) || strings.Contains(html.String(), enc(original.Image)) {
+			t.Errorf("%s: the HTML file does not have the screenshot with the boxes", format)
+		}
+		flat := strings.ReplaceAll(rtf.String(), "\r\n", "")
+		if !strings.Contains(flat, hex.EncodeToString(data)) || strings.Contains(flat, hex.EncodeToString(original.Image)) {
+			t.Errorf("%s: the RTF file does not have the screenshot with the boxes", format)
+		}
+		if !r.ClearBoxes(0) {
+			t.Fatalf("%s: did not remove the boxes", format)
+		}
+		s, _ = r.Step(0)
+		if data, _, _ := s.Shot(); s.HasMask() || !bytes.Equal(data, original.Image) {
+			t.Errorf("%s: the screenshot is not as it was", format)
+		}
+		// A screenshot that cannot be read is black all over.
+		broken := Step{Image: []byte("not a picture"), Format: format, Width: 64, Height: 64, Boxes: want[:1]}
+		data, got, err = broken.Shot()
+		if err != nil || got != format || bytes.Contains(data, broken.Image) {
+			t.Fatalf("%s: an unreadable screenshot with a box: %s, %v", format, got, err)
+		}
+		if img, _, err := image.Decode(bytes.NewReader(data)); err != nil || img.Bounds().Dx() != 64 || !black(img.At(1, 1)) || !black(img.At(60, 60)) {
+			t.Errorf("%s: an unreadable screenshot with a box is not black in the file", format)
+		}
+		if pic := broken.Picture(); pic == nil || !black(pic.At(1, 1)) || !black(pic.At(60, 60)) {
+			t.Errorf("%s: an unreadable screenshot with a box is not shown black", format)
+		}
+		if pic := (&Step{Image: broken.Image, Format: format, Width: 64, Height: 64}).Picture(); pic != nil {
+			t.Errorf("%s: an unreadable screenshot is shown", format)
+		}
+	}
+}
+
+func TestUndo(t *testing.T) {
+	r := New("Windows", "psr4win test")
+	shot(t, r, "png")
+	shot(t, r, "png")
+	shot(t, r, "png")
+	texts := func() string {
+		var out []string
+		for _, s := range r.Steps() {
+			text := s.Text
+			if len(s.Boxes) > 0 {
+				text += " boxes " + strconv.Itoa(len(s.Boxes))
+			}
+			out = append(out, text)
+		}
+		return strings.Join(out, "; ")
+	}
+	if _, ok := r.Undo(); ok || r.CanUndo() || r.CanRedo() {
+		t.Fatal("something to undo in a new recording")
+	}
+	r.Change(r.steps[0], func(s *Step) { s.Text = "one" })
+	r.Change(r.steps[1], func(s *Step) { s.Text = "two" })
+	r.Change(r.steps[2], func(s *Step) { s.Text = "three" })
+	states := []string{texts()}
+	edits := []func() bool{
+		func() bool { return r.SetText(0, "first") },
+		func() bool { return r.AddBox(1, image.Rect(5, 5, 50, 50)) },
+		func() bool { return r.AddBox(2, image.Rect(1, 1, 9, 9)) },
+		func() bool { return r.AddBox(2, image.Rect(20, 20, 30, 30)) },
+		func() bool { return r.Delete(1) },
+		func() bool { return r.ClearBoxes(1) },
+		func() bool { return r.SetText(1, "last") },
+		func() bool { return r.Delete(0) },
+		func() bool { return r.Delete(0) },
+	}
+	about := []int{0, 1, 2, 2, 1, 1, 1, 0, 0}
+	for i, edit := range edits {
+		if !edit() {
+			t.Fatalf("edit %d did nothing", i)
+		}
+		states = append(states, texts())
+	}
+	if got, want := states[4], "first; two boxes 1; three boxes 2"; got != want {
+		t.Fatalf("after four edits: %q, want %q", got, want)
+	}
+	if r.Len() != 0 || states[len(states)-1] != "" {
+		t.Fatalf("after all edits: %q", texts())
+	}
+	// An edit that changes nothing is not an edit.
+	if r.SetText(0, "x") || r.Delete(0) || r.AddBox(0, image.Rect(1, 1, 9, 9)) || len(r.undo) != len(edits) {
+		t.Fatal("an edit of a step that is not there")
+	}
+	// All the way back, all the way forward and back again.
+	for round := range 3 {
+		back := round != 1
+		for n := range edits {
+			i := len(edits) - 1 - n // the edit that is taken back
+			step, want := r.Undo, states[i]
+			if !back {
+				i = n
+				step, want = r.Redo, states[i+1]
+			}
+			at, ok := step()
+			if !ok || texts() != want {
+				t.Fatalf("round %d, edit %d: %q, want %q", round, i, texts(), want)
+			}
+			if wantAt := min(about[i], r.Len()-1); at != wantAt {
+				t.Errorf("round %d, edit %d: about step %d, want %d", round, i, at, wantAt)
+			}
+		}
+		if back && (r.CanUndo() || !r.CanRedo()) || !back && (!r.CanUndo() || r.CanRedo()) {
+			t.Fatalf("round %d: undo %v, redo %v", round, r.CanUndo(), r.CanRedo())
+		}
+	}
+	// A new edit after going back forgets what was taken back.
+	r.Redo()
+	r.Redo()
+	if !r.SetText(2, "other") || r.CanRedo() {
+		t.Fatal("redo after a new edit")
+	}
+	if got, want := texts(), "first; two boxes 1; other"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	r.Undo()
+	if got, want := texts(), states[2]; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

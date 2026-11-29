@@ -59,6 +59,8 @@ var (
 	procSetFocus                 = user32.NewProc("SetFocus")
 	procMonitorFromRect          = user32.NewProc("MonitorFromRect")
 	procGetMonitorInfoW          = user32.NewProc("GetMonitorInfoW")
+	procGetAsyncKeyState         = user32.NewProc("GetAsyncKeyState")
+	procSendMessageW             = user32.NewProc("SendMessageW")
 
 	procGetTextExtentPoint32W = gdi32.NewProc("GetTextExtentPoint32W")
 	procCreateFontIndirectW   = gdi32.NewProc("CreateFontIndirectW")
@@ -147,6 +149,18 @@ const (
 	spiNonClientMetric = 0x0029
 	spiGetHighContrast = 0x0042
 )
+
+// send sends a message that has an address in its parameters, written as
+// uintptr(unsafe.Pointer(&x)) in the call. A window can call back into Go
+// while it handles a message, which can move the stack that x would be on,
+// and then the window reads and writes where x no longer is. The line
+// below puts x where it stays and keeps it alive during the call.
+//
+//go:uintptrescapes
+func send(h win.HWND, msg co.WM, wParam, lParam uintptr) uintptr {
+	r, _, _ := procSendMessageW.Call(uintptr(h), uintptr(msg), wParam, lParam)
+	return r
+}
 
 func utf16Ptr(s string) *uint16 {
 	p, _ := syscall.UTF16PtrFromString(s)

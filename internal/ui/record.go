@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"github.com/mevdschee/psr4win/internal/recorder"
 	"github.com/mevdschee/psr4win/internal/steps"
@@ -299,17 +300,19 @@ func (a *App) stepMenu(at win.POINT) {
 			return
 		}
 		var rc win.RECT // LVIR_BOUNDS
-		h.SendMessage(co.LVM_GETITEMRECT, win.WPARAM(i), win.LPARAM(ptr(&rc)))
+		send(h, co.LVM_GETITEMRECT, uintptr(i), uintptr(unsafe.Pointer(&rc)))
 		at = win.POINT{X: rc.Left + a.px(24), Y: rc.Bottom}
 		h.ClientToScreenPt(&at)
 	} else {
-		hit := win.LVHITTESTINFO{Pt: at}
+		// The step under the pointer is what the list answers, not what it
+		// writes in hit: a wrong 0 there would pick the first step.
+		hit := win.LVHITTESTINFO{Pt: at, IItem: -1}
 		h.ScreenToClientPt(&hit.Pt)
-		h.SendMessage(co.LVM_HITTEST, 0, win.LPARAM(ptr(&hit)))
-		if hit.IItem < 0 {
+		under := int(int32(send(h, co.LVM_HITTEST, 0, uintptr(unsafe.Pointer(&hit)))))
+		if under < 0 || under >= a.count() {
 			return // below the last step
 		}
-		if i = int(hit.IItem); i != a.selected() {
+		if i = under; i != a.selected() {
 			a.selectStep(i)
 		}
 	}
@@ -318,11 +321,23 @@ func (a *App) stepMenu(at win.POINT) {
 		return
 	}
 	defer menu.DestroyMenu()
-	appendMenu(menu, mfString, uintptr(cmdEdit), "&Edit Description...\tF2")
-	appendMenu(menu, mfString, uintptr(cmdDelete), "&Delete\tDel")
-	switch id, _ := menu.TrackPopupMenu(co.TPM_RIGHTBUTTON|co.TPM_RETURNCMD, int(at.X), int(at.Y), a.wnd.Hwnd()); uint16(id) {
+	item := func(id uint16, text string) {
+		flags := uintptr(mfString)
+		if !a.allowed(id) {
+			flags |= mfGrayed
+		}
+		appendMenu(menu, flags, uintptr(id), text)
+	}
+	item(cmdEdit, "&Edit Description...\tF2")
+	item(cmdUnbox, "Remove Masking &Boxes")
+	appendMenu(menu, mfSeparator, 0, "")
+	item(cmdDelete, "&Delete\tDel")
+	id, _ := menu.TrackPopupMenu(co.TPM_RIGHTBUTTON|co.TPM_RETURNCMD, int(at.X), int(at.Y), a.wnd.Hwnd())
+	switch uint16(id) {
 	case cmdEdit:
 		a.editStep()
+	case cmdUnbox:
+		a.clearBoxes()
 	case cmdDelete:
 		a.deleteStep()
 	}
@@ -352,7 +367,7 @@ func (a *App) selectStep(i int) {
 	}
 	h := a.list.Hwnd()
 	item := win.LVITEM{State: co.LVIS_SELECTED | co.LVIS_FOCUSED, StateMask: co.LVIS_SELECTED | co.LVIS_FOCUSED}
-	h.SendMessage(co.LVM_SETITEMSTATE, win.WPARAM(i), win.LPARAM(ptr(&item)))
+	send(h, co.LVM_SETITEMSTATE, uintptr(i), uintptr(unsafe.Pointer(&item)))
 	h.SendMessage(co.LVM_ENSUREVISIBLE, win.WPARAM(i), 0)
 	a.showStep(i)
 }
@@ -377,33 +392,60 @@ func (a *App) editStep() {
 	}
 	text, ok := a.askText("Edit Description", fmt.Sprintf("&Description of step %d:", i+1), s.Text)
 	a.list.Focus()
-	if text = strings.TrimSpace(text); !ok || text == "" || text == s.Text {
-		return
+	if text = strings.TrimSpace(text); ok && text != "" && a.rec.SetText(i, text) {
+		a.edited(i)
 	}
-	a.rec.SetText(i, text)
-	a.dirty, a.message = true, ""
-	a.stepsChanged()
-	a.redraw()
+}
+
+// clearBoxes removes the masking boxes from the screenshot of the selected
+// step.
+func (a *App) clearBoxes() {
+	if i := a.selected(); i >= 0 && a.state == stopped && a.rec.ClearBoxes(i) {
+		a.edited(i)
+	}
 }
 
 // deleteStep removes the selected step.
 func (a *App) deleteStep() {
-	i := a.selected()
-	if i < 0 || a.state != stopped {
+	if i := a.selected(); i >= 0 && a.state == stopped && a.rec.Delete(i) {
+		a.edited(i)
+	}
+}
+
+// undo takes the last edit of the steps back, and redo does it again.
+func (a *App) undo() {
+	if a.state != stopped || a.rec == nil {
 		return
 	}
-	a.rec.Delete(i)
+	if at, ok := a.rec.Undo(); ok {
+		a.edited(at)
+	}
+}
+
+func (a *App) redo() {
+	if a.state != stopped || a.rec == nil {
+		return
+	}
+	if at, ok := a.rec.Redo(); ok {
+		a.edited(at)
+	}
+}
+
+// edited shows the steps after an edit, or after one was taken back or
+// done again, with the step that it was about selected.
+func (a *App) edited(at int) {
 	n := a.count()
 	a.dirty, a.message = n > 0, ""
 	a.shown = -1
 	a.freePicture()
 	a.stepsChanged()
-	a.layout() // the list goes with its last step
+	a.layout() // the list comes and goes with its steps
 	if n > 0 {
-		a.selectStep(min(i, n-1))
+		a.selectStep(max(0, min(at, n-1)))
 	} else {
 		a.path = ""
 		a.btnRecord.Focus()
+		a.redraw()
 	}
 	a.update()
 }

@@ -6,12 +6,8 @@ package ui
 // while recording, and the step that is selected, with its screenshot.
 
 import (
-	"bytes"
 	"fmt"
 	"image"
-	"image/draw"
-	_ "image/jpeg"
-	_ "image/png"
 	"time"
 	"unsafe"
 
@@ -58,18 +54,12 @@ func (p *picture) free() {
 	p.dc.DeleteDC()
 }
 
-// decodePicture makes a picture of a PNG or JPEG file.
-func decodePicture(data []byte) *picture {
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
+// pictureOf makes a picture of a screenshot as it is shown, nil for none.
+func pictureOf(rgba *image.RGBA) *picture {
+	if rgba == nil {
 		return nil
 	}
-	b := img.Bounds()
-	rgba, ok := img.(*image.RGBA)
-	if !ok {
-		rgba = image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(rgba, rgba.Bounds(), img, b.Min, draw.Src)
-	}
+	b := rgba.Bounds()
 	pic, pix := newPicture(b.Dx(), b.Dy())
 	if pic == nil {
 		return nil
@@ -91,7 +81,9 @@ func (a *App) freePicture() {
 	a.pic, a.picOf = nil, nil
 }
 
-// picture returns the screenshot of a step, decoded, or nil without one.
+// picture returns the screenshot of a step as it is shown, with what is
+// masked in black, or nil without one. It is kept until the step or what
+// is masked changes: who changes that frees it.
 func (a *App) picture(s *steps.Step) *picture {
 	if s.Image == nil {
 		a.freePicture()
@@ -100,7 +92,7 @@ func (a *App) picture(s *steps.Step) *picture {
 	if a.pic == nil || a.picOf != &s.Image[0] {
 		a.freePicture()
 		restore := waitCursor()
-		a.pic = decodePicture(s.Image)
+		a.pic = pictureOf(s.Picture())
 		restore()
 		if a.pic != nil {
 			a.picOf = &s.Image[0]
@@ -180,6 +172,7 @@ func (a *App) paint() {
 		a.drawn = true
 	}
 	hdc.BitBlt(win.POINT{X: rc.Left, Y: rc.Top}, win.SIZE{Cx: w, Cy: h}, a.memDC, win.POINT{}, co.ROP_SRCCOPY)
+	a.paintBox(uintptr(hdc))
 }
 
 // paintBar paints the bar behind the buttons and, while recording, how
@@ -238,7 +231,7 @@ func (a *App) draw(w, h int32) {
 	hdc := uintptr(a.memDC)
 	view := win.RECT{Right: w, Bottom: h}
 	fillRect(hdc, &view, colors.window)
-	a.rough = false
+	a.rough, a.shot = false, win.RECT{}
 	old, _, _ := procSelectObject.Call(hdc, a.font)
 	defer procSelectObject.Call(hdc, old)
 	procSetBkMode.Call(hdc, 1) // TRANSPARENT
@@ -301,4 +294,5 @@ func (a *App) draw(w, h int32) {
 	a.memDC.SetBrushOrgEx(win.POINT{}) // as halftone asks
 	a.memDC.StretchBlt(win.POINT{X: m + 1, Y: top + 1}, win.SIZE{Cx: int32(fw), Cy: int32(fh)},
 		pic.dc, win.POINT{}, win.SIZE{Cx: int32(pic.w), Cy: int32(pic.h)}, co.ROP_SRCCOPY)
+	a.shot = win.RECT{Left: m + 1, Top: top + 1, Right: m + 1 + int32(fw), Bottom: top + 1 + int32(fh)}
 }

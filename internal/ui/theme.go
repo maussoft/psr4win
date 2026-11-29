@@ -436,7 +436,7 @@ func (a *App) paintStatusBar(h win.HWND) {
 	procSetTextColor.Call(hdc, uintptr(colors.text))
 	for i, text := range a.status {
 		var part win.RECT
-		h.SendMessage(co.SB_GETRECT, win.WPARAM(i), win.LPARAM(unsafe.Pointer(&part)))
+		send(h, co.SB_GETRECT, uintptr(i), uintptr(unsafe.Pointer(&part)))
 		if i > 0 {
 			line := win.RECT{Left: part.Left - 1, Right: part.Left, Top: part.Top + 2, Bottom: part.Bottom - 2}
 			fillRect(hdc, &line, colors.barLine)

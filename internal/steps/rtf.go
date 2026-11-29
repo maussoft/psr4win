@@ -50,17 +50,21 @@ func (r *Recording) WriteRTF(out io.Writer, paper Paper) error {
 		fmt.Fprintf(w, `\pard\keepn\sb240\sa60\outlinelevel1\fs36\b Step %d\b0\fs20\cf1  %s\cf0\par`+"\r\n",
 			i+1, s.Time.Format("15:04:05"))
 		fmt.Fprintf(w, `\pard\keepn\sa120\fs22 %s\par`+"\r\n", esc(s.Text))
+		shot, format, err := s.Shot() // without what is masked
+		if err != nil {
+			return err
+		}
 		switch {
-		case s.Image != nil && s.Width > 0 && s.Height > 0:
+		case shot != nil && s.Width > 0 && s.Height > 0:
 			// As large as fits under the title and the text of the step,
 			// and not larger than it is at 96 pixels per inch.
 			pw, ph := fit(s.Width*15, s.Height*15, textW, textH-2400)
 			blip := `\pngblip`
-			if s.Format == "jpeg" {
+			if format == "jpeg" {
 				blip = `\jpegblip`
 			}
 			fmt.Fprintf(w, `\pard\sa120{\pict%s\picw%d\pich%d\picwgoal%d\pichgoal%d`+"\r\n", blip, s.Width, s.Height, pw, ph)
-			if err := hexLines(w, s.Image); err != nil {
+			if err := hexLines(w, shot); err != nil {
 				return err
 			}
 			w.WriteString(`}\par` + "\r\n")

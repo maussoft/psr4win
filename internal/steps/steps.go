@@ -4,6 +4,7 @@
 package steps
 
 import (
+	"image"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,10 @@ type Step struct {
 	Width, Height int
 	Note          string
 	Pending       bool // the screenshot is still being made
+
+	// The parts of the screenshot that are blacked out, in its pixels,
+	// see Picture and Shot.
+	Boxes []image.Rectangle
 }
 
 // maxName is the longest name of an element or a window in a description.
@@ -155,6 +160,9 @@ type Recording struct {
 	stopped time.Time
 	system  string
 	program string
+
+	// The steps before the edits, and after those that were taken back.
+	undo, redo []version
 }
 
 // New starts a recording. system names the Windows it is made on and
@@ -241,24 +249,6 @@ func (r *Recording) Pending() int {
 		}
 	}
 	return n
-}
-
-// Delete removes step i.
-func (r *Recording) Delete(i int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if i >= 0 && i < len(r.steps) {
-		r.steps = append(r.steps[:i], r.steps[i+1:]...)
-	}
-}
-
-// SetText gives step i the text that the user wrote.
-func (r *Recording) SetText(i int, text string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if i >= 0 && i < len(r.steps) {
-		r.steps[i].Text, r.steps[i].Edited = text, true
-	}
 }
 
 // Size returns the number of bytes of all screenshots together.

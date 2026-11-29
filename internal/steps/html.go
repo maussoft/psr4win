@@ -61,12 +61,16 @@ func (r *Recording) WriteHTML(out io.Writer) error {
 		}
 		fmt.Fprintf(w, "<div class=\"%s\" id=\"step%d\">\n<h2>Step %d <span>%s</span></h2>\n<p>%s</p>\n",
 			class, i+1, i+1, s.Time.Format("15:04:05"), esc(s.Text))
+		shot, format, err := s.Shot() // without what is masked
+		if err != nil {
+			return err
+		}
 		switch {
-		case s.Image != nil:
+		case shot != nil:
 			fmt.Fprintf(w, "<label><input type=\"checkbox\"><img width=\"%d\" height=\"%d\" alt=\"Screenshot of step %d\" src=\"data:image/%s;base64,",
-				s.Width, s.Height, i+1, s.Format)
+				s.Width, s.Height, i+1, format)
 			enc := base64.NewEncoder(base64.StdEncoding, w)
-			if _, err := enc.Write(s.Image); err != nil {
+			if _, err := enc.Write(shot); err != nil {
 				return err
 			}
 			if err := enc.Close(); err != nil {

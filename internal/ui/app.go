@@ -47,10 +47,13 @@ const (
 	cmdSave
 	cmdSettings
 	cmdExit
+	cmdUndo
+	cmdRedo
 	cmdRecord // start, pause or resume
 	cmdStop
 	cmdComment
 	cmdEdit
+	cmdUnbox // remove the masking boxes
 	cmdDelete
 	cmdHelp
 	cmdUpdate
@@ -97,6 +100,12 @@ type App struct {
 	shown int      // the step whose screenshot is shown, -1 for none
 	pic   *picture // that screenshot, nil until it is drawn
 	picOf *byte    // the file of that screenshot, to tell when it changes
+
+	// Where the screenshot is drawn in the view, empty without one, and
+	// the masking box that is being drawn on it with the mouse.
+	shot           win.RECT
+	boxing         bool
+	boxFrom, boxTo win.POINT // in the window
 
 	// While recording the window is only the bar, on top of all others.
 	compact bool
@@ -219,6 +228,9 @@ func buildMenu() win.HMENU {
 		cmdSettings, "Se&ttings...",
 		nil,
 		cmdExit, "E&xit")
+	popup("&Edit",
+		cmdUndo, "&Undo\tCtrl+Z",
+		cmdRedo, "&Redo\tCtrl+Y")
 	popup("&Record",
 		cmdRecord, "&Start Record\tAlt+A",
 		cmdStop, "S&top Record\tAlt+O",
@@ -226,6 +238,8 @@ func buildMenu() win.HMENU {
 		cmdComment, "Add &Comment...\tAlt+C")
 	popup("&Step",
 		cmdEdit, "&Edit Description...\tF2",
+		cmdUnbox, "Remove Masking &Boxes",
+		nil,
 		cmdDelete, "&Delete\tDel")
 	popup("&Help",
 		cmdHelp, "View &Help\tF1",
@@ -237,14 +251,18 @@ func buildMenu() win.HMENU {
 
 func accelerators() win.HACCEL {
 	const (
-		key  = co.ACCELF_VIRTKEY
-		ctrl = co.ACCELF_VIRTKEY | co.ACCELF_CONTROL
-		alt  = co.ACCELF_VIRTKEY | co.ACCELF_ALT
+		key   = co.ACCELF_VIRTKEY
+		ctrl  = co.ACCELF_VIRTKEY | co.ACCELF_CONTROL
+		shift = co.ACCELF_VIRTKEY | co.ACCELF_CONTROL | co.ACCELF_SHIFT
+		alt   = co.ACCELF_VIRTKEY | co.ACCELF_ALT
 	)
 	h, _ := win.CreateAcceleratorTable(
 		win.ACCEL{FVirt: ctrl, Key: co.VK('N'), Cmd: cmdNew},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('S'), Cmd: cmdSave},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('W'), Cmd: cmdExit},
+		win.ACCEL{FVirt: ctrl, Key: co.VK('Z'), Cmd: cmdUndo},
+		win.ACCEL{FVirt: ctrl, Key: co.VK('Y'), Cmd: cmdRedo},
+		win.ACCEL{FVirt: shift, Key: co.VK('Z'), Cmd: cmdRedo},
 		// The keys of Problem Steps Recorder.
 		win.ACCEL{FVirt: alt, Key: co.VK('A'), Cmd: cmdRecord},
 		win.ACCEL{FVirt: alt, Key: co.VK('O'), Cmd: cmdStop},
@@ -352,16 +370,20 @@ func (a *App) events() {
 	a.btnStop.On().BnClicked(a.stop)
 	a.btnComment.On().BnClicked(a.comment)
 	a.listEvents()
+	a.boxEvents()
 
 	commands := map[uint16]func(){
 		cmdNew:      a.newRecording,
 		cmdSave:     func() { a.saveAs() },
 		cmdSettings: a.showSettings,
 		cmdExit:     func() { a.wnd.Hwnd().PostMessage(co.WM_CLOSE, 0, 0) },
+		cmdUndo:     a.undo,
+		cmdRedo:     a.redo,
 		cmdRecord:   a.record,
 		cmdStop:     a.stop,
 		cmdComment:  a.comment,
 		cmdEdit:     a.editStep,
+		cmdUnbox:    a.clearBoxes,
 		cmdDelete:   a.deleteStep,
 		cmdHelp:     func() { shellOpen(a.wnd.Hwnd(), repoURL+"#readme") },
 		cmdUpdate:   a.checkForUpdates,
@@ -387,6 +409,13 @@ func (a *App) allowed(id uint16) bool {
 		return !busy && a.count() > 0
 	case cmdEdit, cmdDelete:
 		return !busy && a.selected() >= 0
+	case cmdUndo:
+		return !busy && a.rec != nil && a.rec.CanUndo()
+	case cmdRedo:
+		return !busy && a.rec != nil && a.rec.CanRedo()
+	case cmdUnbox:
+		s, ok := a.step(a.selected())
+		return !busy && ok && len(s.Boxes) > 0
 	case cmdSettings, cmdUpdate, cmdAbout:
 		return !busy
 	}
@@ -394,7 +423,8 @@ func (a *App) allowed(id uint16) bool {
 }
 
 func (a *App) enableCommands() {
-	for _, id := range []uint16{cmdNew, cmdSave, cmdSettings, cmdStop, cmdComment, cmdEdit, cmdDelete, cmdUpdate, cmdAbout} {
+	for _, id := range []uint16{cmdNew, cmdSave, cmdSettings, cmdUndo, cmdRedo, cmdStop, cmdComment,
+		cmdEdit, cmdUnbox, cmdDelete, cmdUpdate, cmdAbout} {
 		flags := uintptr(mfGrayed)
 		if a.allowed(id) {
 			flags = 0
@@ -609,7 +639,7 @@ func (a *App) update() {
 	}
 	message := a.message
 	if message == "" && a.state == stopped && n > 0 {
-		message = "Check that the steps and the screenshots show nothing that is not for others to see."
+		message = "Check that nothing shows that is not for others to see. Drag on a screenshot to black out a part of it."
 	}
 	a.setStatus(" "+message, count, shot, total)
 }
@@ -620,7 +650,7 @@ func (a *App) setStatus(parts ...string) {
 			a.status[i] = text
 			// Not windigo's SetText: it panics when the status bar says no,
 			// which Wine's does for every text.
-			a.sb.Hwnd().SendMessage(co.SB_SETTEXT, win.WPARAM(i), win.LPARAM(unsafe.Pointer(utf16Ptr(text))))
+			send(a.sb.Hwnd(), co.SB_SETTEXT, uintptr(i), uintptr(unsafe.Pointer(utf16Ptr(text))))
 		}
 	}
 }

@@ -13,7 +13,8 @@ processor), not a ZIP with an MHT that only Internet Explorer opens. It tells
 what was typed, where the original only told that there was typing. It keeps
 the screenshot of every step, where the original dropped all but the last 25
 without saying so. And before you save you can look at every step, change its
-description and delete the steps that are not for others to see.
+description, black out what is not for others to see on its screenshot, or
+delete it. Every one of those edits can be undone.
 
 There is no account and nothing is sent anywhere. psr4win listens to the mouse
 and the keyboard only while it records. What you type is in the recording,
@@ -40,7 +41,11 @@ except what goes into a password box; a setting turns that off.
 - Pause and resume.
 - After Stop Record: the list of steps, with the screenshot of the selected
   one. F2 changes the description of a step and Del deletes it; a right click
-  on a step offers both.
+  on a step offers the same.
+- Masking, for what is not for others to see: drag a box on a screenshot to
+  black out a part of it, as often as needed.
+- Undo and redo of every edit, without a limit, for as long as the window is
+  open.
 - No maximum number of screenshots. Problem Steps Recorder kept the last 25,
   or the number in its settings, and did not tell when it dropped the others.
 - Save as a web page (HTML) or as rich text (RTF).
@@ -91,8 +96,9 @@ Things to know:
   rest of a description is in English.
 - Before you send a recording, look through the steps: the screenshots show
   everything that was on the screen and the descriptions what was typed.
-  Delete the steps that show too much, or set "Screenshots show" to "The
-  window" before you record.
+  Black out what shows too much or delete the step, see "Editing the steps"
+  below, and set "Screenshots show" to "The window" before you record to
+  have less on the screenshots.
 
 ### What is typed
 
@@ -114,6 +120,27 @@ remote desktop or a virtual machine, a game, many Java programs. Before you
 type a password there, turn off "Record what is typed" in the settings, or
 pause the recording. And afterwards you can change the description of a step
 or delete it.
+
+## Editing the steps
+
+After Stop Record the steps can be edited before they are saved.
+
+- Step, Edit Description (F2, Enter or a double click on the step) changes
+  the text of a step.
+- Dragging on the screenshot draws a masking box: what is in it is black
+  from then on. Draw as many as needed, also one over the whole screenshot.
+  Esc or the right mouse button gives up a box that is being drawn. Step,
+  Remove Masking Boxes takes all boxes off the screenshot.
+- Step, Delete (Del) removes the step.
+- Edit, Undo (Ctrl+Z) takes the last edit back and Edit, Redo (Ctrl+Y) does
+  it again. That goes for every edit, back to the recording as it was made,
+  until the window is closed or a new recording is started. Saving does not
+  end it.
+
+Masking is done when the file is written. psr4win itself keeps every
+screenshot as it was made, which is what lets a box be taken off again. The
+file gets the screenshot without what is masked: the pixels under a box are
+not in it, in any form.
 
 ## Settings
 
@@ -152,18 +179,20 @@ of either.
 
 ## Keyboard
 
-| Key                | Action                                  |
-| ------------------ | --------------------------------------- |
-| Alt+A              | Start Record, Pause Record, Resume Record |
-| Alt+O              | Stop Record                             |
-| Alt+C              | Add Comment                             |
-| Ctrl+N             | New Recording                           |
-| Ctrl+S             | Save As                                 |
-| F2, Enter          | Edit the description of the step        |
-| Del                | Delete the step                         |
-| Shift+F10, Menu    | The menu of the step                    |
-| Ctrl+W             | Close the window                        |
-| F1                 | Help                                    |
+| Key                  | Action                                    |
+| -------------------- | ----------------------------------------- |
+| Alt+A                | Start Record, Pause Record, Resume Record |
+| Alt+O                | Stop Record                               |
+| Alt+C                | Add Comment                               |
+| Ctrl+N               | New Recording                             |
+| Ctrl+S               | Save As                                   |
+| F2, Enter            | Edit the description of the step          |
+| Del                  | Delete the step                           |
+| Shift+F10, Menu      | The menu of the step                      |
+| Ctrl+Z               | Undo                                      |
+| Ctrl+Y, Ctrl+Shift+Z | Redo                                      |
+| Ctrl+W               | Close the window                          |
+| F1                   | Help                                      |
 
 The Alt keys are those of Problem Steps Recorder. They work when the window of
 psr4win has the focus. While you mark the area of a comment, Enter goes on
@@ -286,16 +315,18 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
 ## Layout
 
 - `internal/steps`: the recording. The steps and their descriptions, the names
-  of keys and of kinds of elements, the screenshots (marks, PNG and JPEG) and
-  the HTML and RTF files. No user interface, tested on any platform.
+  of keys and of kinds of elements, the screenshots (marks, PNG and JPEG),
+  the edits with undo and redo (`edit.go`), masking (`mask.go`) and the HTML
+  and RTF files. No user interface, tested on any platform.
 - `internal/recorder`: what records. `recorder.go` the mouse and keyboard
   hooks and what becomes a step, `typing.go` what the keys type and whether
   that may be shown, `capture.go` the screenshots, `access.go` what is under
   the pointer and whether a password box has the focus (UI Automation and
   Microsoft Active Accessibility). Windows only.
 - `internal/ui`: the window. `app.go` the window and its commands, `record.go`
-  starting and stopping, the bar and the list of steps, `preview.go` what the
-  window draws, `overlay.go` marking the area of a comment, `files.go` saving,
+  starting and stopping, the bar, the list of steps and the edits of them,
+  `preview.go` what the window draws, `boxes.go` drawing masking boxes on a
+  screenshot, `overlay.go` marking the area of a comment, `files.go` saving,
   `dialogs.go` the settings and the text dialogs, `theme.go` light and dark.
 - `internal/config`, `internal/update`: settings and the update check.
 

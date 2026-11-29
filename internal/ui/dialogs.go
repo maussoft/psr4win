@@ -4,14 +4,11 @@ package ui
 
 import (
 	"strings"
-	"unsafe"
 
 	"github.com/mevdschee/psr4win/internal/config"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 )
-
-func ptr[T any](p *T) unsafe.Pointer { return unsafe.Pointer(p) }
 
 const (
 	dmGetDefId = co.WM(wmUser) // DM_GETDEFID
