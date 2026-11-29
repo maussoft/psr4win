@@ -254,7 +254,7 @@ func (a *App) draw(w, h int32) {
 	}
 
 	procSetTextColor.Call(hdc, uintptr(colors.textDisabled))
-	head := fmt.Sprintf("Step %d of %d  ·  %s", a.shown+1, a.count(), s.Time.Format("15:04:05"))
+	head := fmt.Sprintf("Step %d of %d  ·  %s", a.shown+1, a.count(), steps.Clock(s.At))
 	rc.Top += drawText(hdc, head, &rc, dtSingleLine|dtNoPrefix|dtEndEllipse) + a.px(4)
 	procSetTextColor.Call(hdc, uintptr(colors.text))
 	measure := rc

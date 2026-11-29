@@ -41,6 +41,19 @@
               <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\psr4win.exe"
                              Type="string" Value="[INSTALLDIR]psr4win.exe"/>
             </Component>
+            <!-- A recording file (.psr) opens in psr4win. -->
+            <Component Id="FileType" Guid="*" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\psr4win" Name="filetype"
+                             Type="integer" Value="1" KeyPath="yes"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\.psr"
+                             Type="string" Value="psr4win.Recording"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\psr4win.Recording"
+                             Type="string" Value="psr4win Recording"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\psr4win.Recording\DefaultIcon"
+                             Type="string" Value="[INSTALLDIR]psr4win.exe,0"/>
+              <RegistryValue Root="HKCU" Key="Software\Classes\psr4win.Recording\shell\open\command"
+                             Type="string" Value="&quot;[INSTALLDIR]psr4win.exe&quot; &quot;%1&quot;"/>
+            </Component>
           </Directory>
         </Directory>
       </Directory>
@@ -57,6 +70,7 @@
     <Feature Id="Main" Level="1">
       <ComponentRef Id="MainExecutable"/>
       <ComponentRef Id="AppPath"/>
+      <ComponentRef Id="FileType"/>
       <ComponentRef Id="StartMenuShortcut"/>
     </Feature>
   </Product>

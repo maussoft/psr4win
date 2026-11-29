@@ -19,7 +19,7 @@ const (
 const (
 	FormatPNG  = "png"
 	FormatJPEG = "jpeg"
-	TypeHTML   = "html"
+	TypeMP4    = "mp4"
 	TypeRTF    = "rtf"
 )
 
@@ -48,7 +48,7 @@ type Settings struct {
 
 // Default returns the settings of a first run.
 func Default() *Settings {
-	return &Settings{Area: AreaScreen, Format: FormatPNG, Typed: true, OpenSaved: true, SaveType: TypeHTML}
+	return &Settings{Area: AreaScreen, Format: FormatPNG, Typed: true, OpenSaved: true, SaveType: TypeMP4}
 }
 
 // Dir returns the folder of the settings file.
@@ -83,7 +83,7 @@ func (s *Settings) Check() {
 	if s.Format != FormatPNG && s.Format != FormatJPEG {
 		s.Format = d.Format
 	}
-	if s.SaveType != TypeHTML && s.SaveType != TypeRTF {
+	if s.SaveType != TypeMP4 && s.SaveType != TypeRTF {
 		s.SaveType = d.SaveType
 	}
 }

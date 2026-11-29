@@ -107,7 +107,7 @@ func (a *App) showSettings() {
 	format := combo(48, "Screenshot &format", indexOf(formats, a.cfg.Format),
 		"PNG (sharp)", "JPEG (smaller files)")
 	typed := checkBox(wnd, "&Record what is typed, but not in password boxes", lx, 82, 400, a.cfg.Typed)
-	open := checkBox(wnd, "&Open the file after saving it", lx, 108, 400, a.cfg.OpenSaved)
+	open := checkBox(wnd, "&Open the file after exporting it", lx, 108, 400, a.cfg.OpenSaved)
 	ok, _ := okCancel(wnd, 234, 154)
 	ok.On().BnClicked(func() {
 		a.cfg.Area = areas[max(0, min(area.SelectedIndex(), len(areas)-1))]

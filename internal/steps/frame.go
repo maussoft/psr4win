@@ -121,6 +121,6 @@ func (r *Recording) Shoot(s *Step, f *Frame, format string, marks ...Mark) error
 		s.Note = "The screenshot could not be made: " + err.Error()
 		return err
 	}
-	s.Image, s.Format, s.Width, s.Height = data, format, f.Rect.Dx(), f.Rect.Dy()
+	s.Image, s.Format, s.Width, s.Height, s.Origin = data, format, f.Rect.Dx(), f.Rect.Dy(), f.Rect.Min
 	return nil
 }

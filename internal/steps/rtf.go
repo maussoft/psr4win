@@ -48,7 +48,7 @@ func (r *Recording) WriteRTF(out io.Writer, paper Paper) error {
 			w.WriteString(`\page` + "\r\n")
 		}
 		fmt.Fprintf(w, `\pard\keepn\sb240\sa60\outlinelevel1\fs36\b Step %d\b0\fs20\cf1  %s\cf0\par`+"\r\n",
-			i+1, s.Time.Format("15:04:05"))
+			i+1, Clock(s.At))
 		fmt.Fprintf(w, `\pard\keepn\sa120\fs22 %s\par`+"\r\n", esc(s.Text))
 		shot, format, err := s.Shot() // without what is masked
 		if err != nil {

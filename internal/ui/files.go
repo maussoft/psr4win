@@ -16,12 +16,20 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The file types of the Save As dialog, in the order of the list.
-var fileTypes = []struct {
+// fileType is a type of file in a file dialog.
+type fileType struct {
 	name, spec, ext, kind string
-}{
-	{"Web Page (*.html)", "*.html;*.htm", "html", config.TypeHTML},
+}
+
+// The types of the Export dialog, in the order of the list, and the type
+// of a recording file, which Open, Save and Save As are about.
+var exportTypes = []fileType{
+	{"MP4 Video (*.mp4)", "*.mp4", "mp4", config.TypeMP4},
 	{"Rich Text Format (*.rtf)", "*.rtf", "rtf", config.TypeRTF},
+}
+
+var recordingTypes = []fileType{
+	{"psr4win Recording (*.psr)", "*.psr", "psr", ""},
 }
 
 // confirmSave asks what to do with steps that are not saved. It returns
@@ -55,77 +63,208 @@ func (a *App) confirmSave() bool {
 	}
 	switch ret {
 	case idSave:
-		return a.saveAs()
+		return a.save()
 	case idDont:
 		return true
 	}
 	return false
 }
 
-// saveAs asks for a file and saves the steps in it.
+// name returns the name to offer for a file of the recording, without
+// what it ends in: that of its recording file, or one of its date.
+func (a *App) name() string {
+	if a.path != "" {
+		return strings.TrimSuffix(a.path, filepath.Ext(a.path))
+	}
+	return filepath.Join(a.cfg.SaveDir, steps.Title+" "+a.rec.Started().Format("2006-01-02 1504"))
+}
+
+// save saves the recording in its recording file, or asks for one when it
+// has none yet.
+func (a *App) save() bool {
+	if a.state != stopped || a.count() == 0 {
+		return false
+	}
+	if a.path == "" {
+		return a.saveAs()
+	}
+	return a.store(a.path)
+}
+
+// saveAs asks for a recording file and saves the recording in it.
 func (a *App) saveAs() bool {
 	if a.state != stopped || a.count() == 0 {
 		return false
 	}
-	name := a.path
-	if name == "" {
-		name = filepath.Join(a.cfg.SaveDir, steps.Title+" "+a.rec.Started().Format("2006-01-02 1504"))
-	}
-	path, ok := saveFileDialog(a.wnd.Hwnd(), name, a.cfg.SaveType)
+	path, ok := fileDialog(a.wnd.Hwnd(), true, a.name(), recordingTypes, 0)
 	if !ok {
 		return false
 	}
-	return a.write(path, a.cfg.OpenSaved)
+	return a.store(path)
 }
 
-// kindOf tells the type of a file by its name: rich text for .rtf, a web
-// page for anything else.
-func kindOf(path string) string {
-	if strings.EqualFold(filepath.Ext(path), ".rtf") {
-		return config.TypeRTF
-	}
-	return config.TypeHTML
-}
-
-// write saves the steps in a file, of the type that its name tells. The
-// steps go to a temporary file next to it first, which then replaces it,
-// so a file that exists is not lost when writing fails.
-func (a *App) write(path string, open bool) bool {
+// store writes the recording to a recording file: the steps as they were
+// recorded, to go on with later.
+func (a *App) store(path string) bool {
 	if abs, err := filepath.Abs(path); err == nil {
 		path = abs
 	}
-	kind := kindOf(path)
 	restore := waitCursor()
-	tmp := path + ".psr4win.tmp"
-	f, err := os.Create(tmp)
-	if err == nil {
-		if kind == config.TypeRTF {
-			paper := steps.Letter
-			if metric() {
-				paper = steps.A4
-			}
-			err = a.rec.WriteRTF(f, paper)
-		} else {
-			err = a.rec.WriteHTML(f)
-		}
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err == nil {
-			err = replaceFile(tmp, path)
-		}
-		if err != nil {
-			os.Remove(tmp)
-		}
-	}
+	err := save(path, func(f *os.File) error { return a.rec.Save(f) })
 	restore()
 	if err != nil {
 		a.wnd.Hwnd().MessageBox("Cannot save "+path+".\n\n"+reason(err), appName, co.MB_ICONEXCLAMATION)
 		return false
 	}
 	a.path, a.dirty = path, false
-	a.cfg.SaveDir, a.cfg.SaveType = filepath.Dir(path), kind
+	a.cfg.SaveDir = filepath.Dir(path)
 	a.message = "Saved as " + path
+	a.update()
+	return true
+}
+
+// openFile asks for a recording file and opens it.
+func (a *App) openFile() {
+	if a.state != stopped || !a.confirmSave() {
+		return
+	}
+	dir := a.cfg.SaveDir
+	if a.path != "" {
+		dir = filepath.Dir(a.path)
+	}
+	if path, ok := fileDialog(a.wnd.Hwnd(), false, filepath.Join(dir, "x"), recordingTypes, 0); ok {
+		a.open(path)
+	}
+}
+
+// open opens a recording file, in the place of the steps that are there.
+func (a *App) open(path string) bool {
+	if a.state != stopped {
+		return false
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	restore := waitCursor()
+	var rec *steps.Recording
+	f, err := os.Open(path)
+	if err == nil {
+		var info os.FileInfo
+		if info, err = f.Stat(); err == nil {
+			rec, err = steps.Open(f, info.Size())
+		}
+		f.Close()
+	}
+	restore()
+	if err != nil {
+		a.wnd.Hwnd().MessageBox("Cannot open "+path+".\n\n"+reason(err), appName, co.MB_ICONEXCLAMATION)
+		return false
+	}
+	a.clear()
+	a.rec, a.path = rec, path
+	a.cfg.SaveDir = filepath.Dir(path)
+	a.stepsChanged()
+	a.layout()
+	if a.count() > 0 {
+		a.selectStep(0)
+		a.list.Focus()
+	}
+	a.update()
+	return true
+}
+
+// kindOf tells the type of an export by the name of its file: rich text
+// for .rtf, and a video for anything else.
+func kindOf(path string) string {
+	if strings.EqualFold(filepath.Ext(path), ".rtf") {
+		return config.TypeRTF
+	}
+	return config.TypeMP4
+}
+
+// export asks for a file and exports the steps to it: as a video or as
+// rich text, for others to see.
+func (a *App) export() bool {
+	if a.state != stopped || a.count() == 0 {
+		return false
+	}
+	index := 0
+	for i, t := range exportTypes {
+		if t.kind == a.cfg.SaveType {
+			index = i
+		}
+	}
+	path, ok := fileDialog(a.wnd.Hwnd(), true, a.name(), exportTypes, index)
+	if !ok {
+		return false
+	}
+	return a.write(path, a.cfg.OpenSaved)
+}
+
+// output saves the recording in the file that the command line names: a
+// recording file when the name ends in .psr, an export otherwise.
+func (a *App) output(path string) bool {
+	if strings.EqualFold(filepath.Ext(path), steps.Extension) {
+		return a.store(path)
+	}
+	return a.write(path, false)
+}
+
+// save writes a file by way of a temporary file next to it, which then
+// replaces it: a file that exists is not lost when writing fails.
+func save(path string, write func(f *os.File) error) error {
+	tmp := path + ".psr4win.tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	err = write(f)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = replaceFile(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
+// write exports the steps to a file, of the type that its name tells. A
+// video is never written under another name than one that ends in .mp4:
+// a video that calls itself a web page would be opened as one.
+func (a *App) write(path string, open bool) bool {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	kind := kindOf(path)
+	if kind == config.TypeMP4 && !strings.EqualFold(filepath.Ext(path), ".mp4") {
+		path += ".mp4"
+	}
+	restore := waitCursor()
+	var err error
+	if kind == config.TypeRTF {
+		paper := steps.Letter
+		if metric() {
+			paper = steps.A4
+		}
+		err = save(path, func(f *os.File) error { return a.rec.WriteRTF(f, paper) })
+	} else {
+		err = save(path, func(f *os.File) error { return a.rec.WriteMP4(f, caption) })
+	}
+	restore()
+	if err != nil {
+		a.wnd.Hwnd().MessageBox("Cannot export to "+path+".\n\n"+reason(err), appName, co.MB_ICONEXCLAMATION)
+		return false
+	}
+	// A recording that has no file of its own is as good as saved now. One
+	// that has, still has edits that are not in that file.
+	if a.path == "" {
+		a.dirty = false
+	}
+	a.cfg.SaveDir, a.cfg.SaveType = filepath.Dir(path), kind
+	a.message = "Exported to " + path
 	a.update()
 	if open {
 		shellOpen(a.wnd.Hwnd(), path)
@@ -160,34 +299,39 @@ func replaceFile(tmp, path string) error {
 	return nil
 }
 
-// saveFileDialog shows the Save As dialog, with the name and the folder
-// of current and the file type of kind.
-func saveFileDialog(owner win.HWND, current, kind string) (string, bool) {
+// fileDialog shows the dialog to save a file, or to open one, of one of
+// the types, with types[index] chosen. current is the folder to begin in
+// and the name to offer, without what it ends in.
+func fileDialog(owner win.HWND, saving bool, current string, types []fileType, index int) (string, bool) {
 	rel := win.NewOleReleaser()
 	defer rel.Release()
-	var dlg *winsh.IFileSaveDialog
-	if err := win.CoCreateInstance(rel, &cosh.CLSID_FileSaveDialog, nil, co.CLSCTX_INPROC_SERVER, &dlg); err != nil {
-		return "", false
-	}
-	opts, _ := dlg.GetOptions()
-	dlg.SetOptions(opts | cosh.FOS_FORCEFILESYSTEM | cosh.FOS_OVERWRITEPROMPT)
-	var specs []winsh.COMDLG_FILTERSPEC
-	index := 1
-	if ext := filepath.Ext(current); ext != "" {
-		kind = kindOf(current)
-		current = strings.TrimSuffix(current, ext)
-	}
-	for i, t := range fileTypes {
-		specs = append(specs, winsh.COMDLG_FILTERSPEC{Name: t.name, Spec: t.spec})
-		if t.kind == kind {
-			index = i + 1
+	var dlg *winsh.IFileDialog
+	if saving {
+		var d *winsh.IFileSaveDialog
+		if err := win.CoCreateInstance(rel, &cosh.CLSID_FileSaveDialog, nil, co.CLSCTX_INPROC_SERVER, &d); err != nil {
+			return "", false
 		}
+		dlg = &d.IFileDialog
+		opts, _ := dlg.GetOptions()
+		dlg.SetOptions(opts | cosh.FOS_FORCEFILESYSTEM | cosh.FOS_OVERWRITEPROMPT)
+		dlg.SetFileName(filepath.Base(current))
+	} else {
+		var d *winsh.IFileOpenDialog
+		if err := win.CoCreateInstance(rel, &cosh.CLSID_FileOpenDialog, nil, co.CLSCTX_INPROC_SERVER, &d); err != nil {
+			return "", false
+		}
+		dlg = &d.IFileDialog
+		opts, _ := dlg.GetOptions()
+		dlg.SetOptions(opts | cosh.FOS_FORCEFILESYSTEM | cosh.FOS_FILEMUSTEXIST)
+	}
+	var specs []winsh.COMDLG_FILTERSPEC
+	for _, t := range types {
+		specs = append(specs, winsh.COMDLG_FILTERSPEC{Name: t.name, Spec: t.spec})
 	}
 	dlg.SetFileTypes(specs)
-	dlg.SetFileTypeIndex(index)
-	// The dialog adds the extension of the file type that is chosen.
-	dlg.SetDefaultExtension(fileTypes[index-1].ext)
-	dlg.SetFileName(filepath.Base(current))
+	dlg.SetFileTypeIndex(index + 1)
+	// The dialog adds what the name of a file of the chosen type ends in.
+	dlg.SetDefaultExtension(types[index].ext)
 	if dir := filepath.Dir(current); dir != "." && dir != "" {
 		var folder *winsh.IShellItem
 		if winsh.SHCreateItemFromParsingName(rel, dir, &folder) == nil {

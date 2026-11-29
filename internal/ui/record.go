@@ -89,7 +89,7 @@ func (a *App) stop() {
 	h.SetForegroundWindow()
 	if a.opts.Output != "" && a.count() > 0 {
 		// Started with a file to save in: save and leave, as psr.exe did.
-		if a.write(a.opts.Output, false) {
+		if a.output(a.opts.Output) {
 			h.PostMessage(co.WM_CLOSE, 0, 0)
 		}
 	}
@@ -278,12 +278,19 @@ func (a *App) listEvents() {
 		}
 	})
 	// A right click on a step, or Shift+F10 or the menu key in the list.
+	// And a right click on a masking box in the screenshot.
 	a.wnd.On().WmContextMenu(func(p ui.WmContextMenu) {
-		if p.RightClickedWindow() == a.list.Hwnd() {
-			l := uintptr(p.Raw.LParam)
-			a.stepMenu(win.POINT{X: int32(int16(l)), Y: int32(int16(l >> 16))})
+		l := uintptr(p.Raw.LParam)
+		at := win.POINT{X: int32(int16(l)), Y: int32(int16(l >> 16))}
+		switch p.RightClickedWindow() {
+		case a.list.Hwnd():
+			a.stepMenu(at)
+		case a.wnd.Hwnd():
+			a.boxMenu(at)
 		}
 	})
+	// A click in the list is about the steps again, not about a box.
+	on.NmClick(func(_ *win.NMITEMACTIVATE) { a.selectBox(0) })
 }
 
 // stepMenu shows the menu of a step: of the one at a place on the screen
@@ -293,6 +300,7 @@ func (a *App) stepMenu(at win.POINT) {
 	if a.state != stopped {
 		return
 	}
+	a.selectBox(0)
 	h := a.list.Hwnd()
 	i := a.selected()
 	if at.X == -1 && at.Y == -1 {
@@ -329,9 +337,9 @@ func (a *App) stepMenu(at win.POINT) {
 		appendMenu(menu, flags, uintptr(id), text)
 	}
 	item(cmdEdit, "&Edit Description...\tF2")
-	item(cmdUnbox, "Remove Masking &Boxes")
+	item(cmdUnbox, "Remove &All Masking Boxes")
 	appendMenu(menu, mfSeparator, 0, "")
-	item(cmdDelete, "&Delete\tDel")
+	item(cmdDelete, "&Delete Step\tDel")
 	id, _ := menu.TrackPopupMenu(co.TPM_RIGHTBUTTON|co.TPM_RETURNCMD, int(at.X), int(at.Y), a.wnd.Hwnd())
 	switch uint16(id) {
 	case cmdEdit:
@@ -377,6 +385,9 @@ func (a *App) showStep(i int) {
 	if i == a.shown && a.pic != nil {
 		return
 	}
+	if i != a.shown {
+		a.selBox = 0 // a box is selected on one step
+	}
 	a.shown = i
 	a.freePicture()
 	a.redraw()
@@ -398,7 +409,7 @@ func (a *App) editStep() {
 }
 
 // clearBoxes removes the masking boxes from the screenshot of the selected
-// step.
+// step, and with that from those of the steps after it.
 func (a *App) clearBoxes() {
 	if i := a.selected(); i >= 0 && a.state == stopped && a.rec.ClearBoxes(i) {
 		a.edited(i)
@@ -435,6 +446,7 @@ func (a *App) redo() {
 // done again, with the step that it was about selected.
 func (a *App) edited(at int) {
 	n := a.count()
+	box := a.selBox
 	a.dirty, a.message = n > 0, ""
 	a.shown = -1
 	a.freePicture()
@@ -446,6 +458,13 @@ func (a *App) edited(at int) {
 		a.path = ""
 		a.btnRecord.Focus()
 		a.redraw()
+	}
+	// The box that was selected stays so, when it is still on the step.
+	a.selBox = 0
+	for _, p := range a.rec.BoxesAt(a.shown) {
+		if p.ID == box {
+			a.selBox = box
+		}
 	}
 	a.update()
 }

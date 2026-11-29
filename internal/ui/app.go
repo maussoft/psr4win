@@ -44,7 +44,10 @@ const (
 // Menu and accelerator commands.
 const (
 	cmdNew uint16 = 0x9000 + iota
+	cmdOpen
 	cmdSave
+	cmdSaveAs
+	cmdExport
 	cmdSettings
 	cmdExit
 	cmdUndo
@@ -53,8 +56,11 @@ const (
 	cmdStop
 	cmdComment
 	cmdEdit
-	cmdUnbox // remove the masking boxes
-	cmdDelete
+	cmdBoxRemove // remove the selected masking box from this step on
+	cmdBoxFirst  // go to the first step that has the selected masking box
+	cmdUnbox     // remove all masking boxes from this step on
+	cmdDelete    // delete the step
+	cmdDel       // the Del key: the selected masking box, or else the step
 	cmdHelp
 	cmdUpdate
 	cmdAbout
@@ -73,6 +79,7 @@ const (
 type Options struct {
 	Start  bool   // start to record right away
 	Output string // save the recording in this file when it stops, and exit
+	Open   string // the recording file to open
 }
 
 // App is the main window with its recording.
@@ -106,6 +113,8 @@ type App struct {
 	shot           win.RECT
 	boxing         bool
 	boxFrom, boxTo win.POINT // in the window
+	selBox         int       // the masking box that is selected, 0 for none
+	skipMenu       bool      // the right button gave up a box: no menu when it goes up
 
 	// While recording the window is only the bar, on top of all others.
 	compact bool
@@ -223,7 +232,11 @@ func buildMenu() win.HMENU {
 	}
 	popup("&File",
 		cmdNew, "&New Recording\tCtrl+N",
-		cmdSave, "&Save As...\tCtrl+S",
+		cmdOpen, "&Open...\tCtrl+O",
+		cmdSave, "&Save\tCtrl+S",
+		cmdSaveAs, "Save &As...\tCtrl+Shift+S",
+		nil,
+		cmdExport, "&Export...\tCtrl+E",
 		nil,
 		cmdSettings, "Se&ttings...",
 		nil,
@@ -238,9 +251,12 @@ func buildMenu() win.HMENU {
 		cmdComment, "Add &Comment...\tAlt+C")
 	popup("&Step",
 		cmdEdit, "&Edit Description...\tF2",
-		cmdUnbox, "Remove Masking &Boxes",
 		nil,
-		cmdDelete, "&Delete\tDel")
+		cmdBoxRemove, "&Remove Masking Box\tDel",
+		cmdBoxFirst, "&Jump to First Occurrence",
+		cmdUnbox, "Remove &All Masking Boxes",
+		nil,
+		cmdDelete, "&Delete Step\tDel")
 	popup("&Help",
 		cmdHelp, "View &Help\tF1",
 		cmdUpdate, "Check for &Updates...",
@@ -258,7 +274,10 @@ func accelerators() win.HACCEL {
 	)
 	h, _ := win.CreateAcceleratorTable(
 		win.ACCEL{FVirt: ctrl, Key: co.VK('N'), Cmd: cmdNew},
+		win.ACCEL{FVirt: ctrl, Key: co.VK('O'), Cmd: cmdOpen},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('S'), Cmd: cmdSave},
+		win.ACCEL{FVirt: shift, Key: co.VK('S'), Cmd: cmdSaveAs},
+		win.ACCEL{FVirt: ctrl, Key: co.VK('E'), Cmd: cmdExport},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('W'), Cmd: cmdExit},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('Z'), Cmd: cmdUndo},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('Y'), Cmd: cmdRedo},
@@ -268,7 +287,7 @@ func accelerators() win.HACCEL {
 		win.ACCEL{FVirt: alt, Key: co.VK('O'), Cmd: cmdStop},
 		win.ACCEL{FVirt: alt, Key: co.VK('C'), Cmd: cmdComment},
 		win.ACCEL{FVirt: key, Key: co.VK_F2, Cmd: cmdEdit},
-		win.ACCEL{FVirt: key, Key: co.VK_DELETE, Cmd: cmdDelete},
+		win.ACCEL{FVirt: key, Key: co.VK_DELETE, Cmd: cmdDel},
 		win.ACCEL{FVirt: key, Key: co.VK_F1, Cmd: cmdHelp},
 	)
 	return h
@@ -286,6 +305,9 @@ func (a *App) events() {
 		return 0
 	})
 	on.Wm(wmStart, func(_ ui.Wm) uintptr {
+		if a.opts.Open != "" && !a.opts.Start {
+			a.open(a.opts.Open)
+		}
 		if a.opts.Start {
 			a.start()
 		}
@@ -373,21 +395,33 @@ func (a *App) events() {
 	a.boxEvents()
 
 	commands := map[uint16]func(){
-		cmdNew:      a.newRecording,
-		cmdSave:     func() { a.saveAs() },
-		cmdSettings: a.showSettings,
-		cmdExit:     func() { a.wnd.Hwnd().PostMessage(co.WM_CLOSE, 0, 0) },
-		cmdUndo:     a.undo,
-		cmdRedo:     a.redo,
-		cmdRecord:   a.record,
-		cmdStop:     a.stop,
-		cmdComment:  a.comment,
-		cmdEdit:     a.editStep,
-		cmdUnbox:    a.clearBoxes,
-		cmdDelete:   a.deleteStep,
-		cmdHelp:     func() { shellOpen(a.wnd.Hwnd(), repoURL+"#readme") },
-		cmdUpdate:   a.checkForUpdates,
-		cmdAbout:    func() { showAbout(a) },
+		cmdNew:       a.newRecording,
+		cmdOpen:      a.openFile,
+		cmdSave:      func() { a.save() },
+		cmdSaveAs:    func() { a.saveAs() },
+		cmdExport:    func() { a.export() },
+		cmdSettings:  a.showSettings,
+		cmdExit:      func() { a.wnd.Hwnd().PostMessage(co.WM_CLOSE, 0, 0) },
+		cmdUndo:      a.undo,
+		cmdRedo:      a.redo,
+		cmdRecord:    a.record,
+		cmdStop:      a.stop,
+		cmdComment:   a.comment,
+		cmdEdit:      a.editStep,
+		cmdBoxRemove: a.removeBox,
+		cmdBoxFirst:  a.firstOfBox,
+		cmdUnbox:     a.clearBoxes,
+		cmdDel: func() {
+			if a.selBox != 0 {
+				a.removeBox()
+			} else {
+				a.deleteStep()
+			}
+		},
+		cmdDelete: a.deleteStep,
+		cmdHelp:   func() { shellOpen(a.wnd.Hwnd(), repoURL+"#readme") },
+		cmdUpdate: a.checkForUpdates,
+		cmdAbout:  func() { showAbout(a) },
 	}
 	for id, fn := range commands {
 		on.WmCommandAccelMenu(id, func() {
@@ -405,7 +439,9 @@ func (a *App) allowed(id uint16) bool {
 	switch id {
 	case cmdStop, cmdComment:
 		return busy
-	case cmdNew, cmdSave:
+	case cmdOpen:
+		return !busy
+	case cmdNew, cmdSave, cmdSaveAs, cmdExport:
 		return !busy && a.count() > 0
 	case cmdEdit, cmdDelete:
 		return !busy && a.selected() >= 0
@@ -416,6 +452,16 @@ func (a *App) allowed(id uint16) bool {
 	case cmdUnbox:
 		s, ok := a.step(a.selected())
 		return !busy && ok && len(s.Boxes) > 0
+	case cmdBoxRemove:
+		return !busy && a.selBox != 0
+	case cmdBoxFirst:
+		first, ok := 0, false
+		if a.rec != nil && a.selBox != 0 {
+			first, ok = a.rec.FirstStep(a.selBox)
+		}
+		return !busy && ok && first != a.shown
+	case cmdDel:
+		return !busy && (a.selBox != 0 || a.selected() >= 0)
 	case cmdSettings, cmdUpdate, cmdAbout:
 		return !busy
 	}
@@ -423,8 +469,8 @@ func (a *App) allowed(id uint16) bool {
 }
 
 func (a *App) enableCommands() {
-	for _, id := range []uint16{cmdNew, cmdSave, cmdSettings, cmdUndo, cmdRedo, cmdStop, cmdComment,
-		cmdEdit, cmdUnbox, cmdDelete, cmdUpdate, cmdAbout} {
+	for _, id := range []uint16{cmdNew, cmdOpen, cmdSave, cmdSaveAs, cmdExport, cmdSettings, cmdUndo, cmdRedo, cmdStop, cmdComment,
+		cmdEdit, cmdBoxRemove, cmdBoxFirst, cmdUnbox, cmdDelete, cmdUpdate, cmdAbout} {
 		flags := uintptr(mfGrayed)
 		if a.allowed(id) {
 			flags = 0
@@ -639,7 +685,7 @@ func (a *App) update() {
 	}
 	message := a.message
 	if message == "" && a.state == stopped && n > 0 {
-		message = "Check that nothing shows that is not for others to see. Drag on a screenshot to black out a part of it."
+		message = "Check that nothing shows that is not for others to see. Drag on a screenshot to black out a part of it, there and on the steps after it."
 	}
 	a.setStatus(" "+message, count, shot, total)
 }

@@ -34,6 +34,11 @@ func TestSaveAndLoad(t *testing.T) {
 	if got, d := Load(dir), Default(); got.Area != d.Area || got.Format != d.Format || got.SaveType != d.SaveType {
 		t.Fatalf("with a strange file: %+v", got)
 	}
+	// A web page was a type once: now it is a video.
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"saveType":"html"}`), 0o600)
+	if got := Load(dir); got.SaveType != TypeMP4 {
+		t.Fatalf("with a web page as the last type: %+v", got)
+	}
 	// A setting that is no more, of an older version, is left alone.
 	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"maxShots":25,"typed":false}`), 0o600)
 	if got := Load(dir); got.Typed || got.Area != AreaScreen {

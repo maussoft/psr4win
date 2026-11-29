@@ -4,6 +4,7 @@
 package steps
 
 import (
+	"fmt"
 	"image"
 	"strconv"
 	"strings"
@@ -11,6 +12,9 @@ import (
 	"time"
 	"unicode"
 )
+
+// Title is the title of a recording in the files that are made of it.
+const Title = "Recorded Steps"
 
 // Kind is the kind of thing the user did in a step.
 type Kind int
@@ -55,6 +59,8 @@ type Target struct {
 
 // Step is one step of the recording.
 type Step struct {
+	ID     int           // counts up with the steps as they are recorded
+	At     time.Duration // when it happened, from the start of the recording
 	Time   time.Time
 	Action Action
 	Target Target
@@ -71,23 +77,51 @@ type Step struct {
 	Note          string
 	Pending       bool // the screenshot is still being made
 
+	// Origin is where the screenshot is on the screen: its top left.
+	Origin image.Point
+
 	// The parts of the screenshot that are blacked out, in its pixels,
-	// see Picture and Shot.
+	// see Picture and Shot. The recording keeps the boxes, see Box, and
+	// fills this in for the steps that it hands out.
 	Boxes []image.Rectangle
 }
 
-// maxName is the longest name of an element or a window in a description.
-const maxName = 80
+// In a description the name of an element is maxName characters at most
+// and the title of a window maxTitle: a description is a line in a list.
+// The details of a step have them as they are, up to maxDetail.
+const (
+	maxName   = 80
+	maxTitle  = 40
+	maxDetail = 300
+)
 
-// clean makes a name fit for one line of a description.
-func clean(s string) string {
-	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+// oneLine makes a text one line.
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}), " ")
-	if r := []rune(s); len(r) > maxName {
-		s = strings.TrimSpace(string(r[:maxName-3])) + "..."
+}
+
+// cut makes a line of text max characters at most, by leaving out its end.
+func cut(s string, max int) string {
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimSpace(string(r[:max-3])) + "..."
 	}
 	return s
+}
+
+// title makes the title of a window fit in a description. A long title
+// loses its middle: it begins with what the window shows and ends with the
+// program, as in "Report of the third quar ... Microsoft Word".
+func title(s string) string {
+	r := []rune(s)
+	if len(r) <= maxTitle {
+		return s
+	}
+	const dots = " ... "
+	tail := (maxTitle - len(dots)) * 2 / 5
+	head := maxTitle - len(dots) - tail
+	return strings.TrimSpace(string(r[:head])) + dots + strings.TrimSpace(string(r[len(r)-tail:]))
 }
 
 // Vague tells that the type of an element says nothing without a name.
@@ -107,16 +141,17 @@ func article(noun string) string {
 }
 
 // Describe tells what happened in a step, in one line, like
-// `Left click on "Save" (button) in "Save As"`.
+// `Left click on "Save" (button) in window "Save As"`.
 func Describe(a Action, t Target) string {
-	name, window := clean(t.Name), clean(t.Window)
+	name, window := oneLine(t.Name), oneLine(t.Window)
 	in := ""
 	switch {
 	case window != "" && window != name:
-		in = ` in "` + window + `"`
+		in = ` in window "` + title(window) + `"`
 	case window == "" && t.Program != "":
 		in = " in " + t.Program
 	}
+	name = cut(name, maxName)
 	var what string
 	switch a.Kind {
 	case Comment:
@@ -161,7 +196,12 @@ type Recording struct {
 	system  string
 	program string
 
-	// The steps before the edits, and after those that were taken back.
+	// The boxes that black out parts of the screenshots, see Box.
+	boxes []Box
+	ids   int // the last ID of a step or a box
+
+	// The steps and boxes before the edits, and after those that were
+	// taken back.
 	undo, redo []version
 }
 
@@ -188,8 +228,26 @@ func (r *Recording) Started() time.Time {
 // Add puts a step at the end.
 func (r *Recording) Add(s *Step) {
 	r.mu.Lock()
+	r.ids++
+	s.ID = r.ids
+	if !s.Time.IsZero() {
+		s.At = max(0, s.Time.Sub(r.started))
+	}
 	r.steps = append(r.steps, s)
 	r.mu.Unlock()
+}
+
+// Clock tells a time from the start of the recording as minutes and
+// seconds, like 0:42, with hours before them when there are any.
+func Clock(d time.Duration) string {
+	s := int(d / time.Second)
+	if s < 0 {
+		s = 0
+	}
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
 // Change changes a step that was added.
@@ -224,7 +282,7 @@ func (r *Recording) Step(i int) (Step, bool) {
 	if i < 0 || i >= len(r.steps) {
 		return Step{}, false
 	}
-	return *r.steps[i], true
+	return r.withBoxes(r.steps[i]), true
 }
 
 // Steps returns a copy of all steps.
@@ -233,7 +291,7 @@ func (r *Recording) Steps() []Step {
 	defer r.mu.Unlock()
 	out := make([]Step, len(r.steps))
 	for i, s := range r.steps {
-		out[i] = *s
+		out[i] = r.withBoxes(s)
 	}
 	return out
 }
@@ -302,7 +360,7 @@ type detail struct{ name, value string }
 func (s *Step) details() []detail {
 	var out []detail
 	add := func(name, value string) {
-		if value = clean(value); value != "" {
+		if value = cut(oneLine(value), maxDetail); value != "" {
 			out = append(out, detail{name, value})
 		}
 	}
