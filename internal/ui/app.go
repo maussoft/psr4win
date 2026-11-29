@@ -44,9 +44,6 @@ const (
 // Menu and accelerator commands.
 const (
 	cmdNew uint16 = 0x9000 + iota
-	cmdOpen
-	cmdSave
-	cmdSaveAs
 	cmdExport
 	cmdSettings
 	cmdExit
@@ -56,6 +53,7 @@ const (
 	cmdStop
 	cmdComment
 	cmdEdit
+	cmdTime      // set how long the step is shown in the video
 	cmdBoxRemove // remove the selected masking box from this step on
 	cmdBoxFirst  // go to the first step that has the selected masking box
 	cmdUnbox     // remove all masking boxes from this step on
@@ -78,8 +76,7 @@ const (
 // Options are the command line arguments.
 type Options struct {
 	Start  bool   // start to record right away
-	Output string // save the recording in this file when it stops, and exit
-	Open   string // the recording file to open
+	Output string // export the recording to this file when it stops, and exit
 }
 
 // App is the main window with its recording.
@@ -232,10 +229,6 @@ func buildMenu() win.HMENU {
 	}
 	popup("&File",
 		cmdNew, "&New Recording\tCtrl+N",
-		cmdOpen, "&Open...\tCtrl+O",
-		cmdSave, "&Save\tCtrl+S",
-		cmdSaveAs, "Save &As...\tCtrl+Shift+S",
-		nil,
 		cmdExport, "&Export...\tCtrl+E",
 		nil,
 		cmdSettings, "Se&ttings...",
@@ -251,6 +244,7 @@ func buildMenu() win.HMENU {
 		cmdComment, "Add &Comment...\tAlt+C")
 	popup("&Step",
 		cmdEdit, "&Edit Description...\tF2",
+		cmdTime, "Edit &Time...\tF3",
 		nil,
 		cmdBoxRemove, "&Remove Masking Box\tDel",
 		cmdBoxFirst, "&Jump to First Occurrence",
@@ -274,10 +268,8 @@ func accelerators() win.HACCEL {
 	)
 	h, _ := win.CreateAcceleratorTable(
 		win.ACCEL{FVirt: ctrl, Key: co.VK('N'), Cmd: cmdNew},
-		win.ACCEL{FVirt: ctrl, Key: co.VK('O'), Cmd: cmdOpen},
-		win.ACCEL{FVirt: ctrl, Key: co.VK('S'), Cmd: cmdSave},
-		win.ACCEL{FVirt: shift, Key: co.VK('S'), Cmd: cmdSaveAs},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('E'), Cmd: cmdExport},
+		win.ACCEL{FVirt: ctrl, Key: co.VK('S'), Cmd: cmdExport}, // the key of saving, which this is
 		win.ACCEL{FVirt: ctrl, Key: co.VK('W'), Cmd: cmdExit},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('Z'), Cmd: cmdUndo},
 		win.ACCEL{FVirt: ctrl, Key: co.VK('Y'), Cmd: cmdRedo},
@@ -287,6 +279,7 @@ func accelerators() win.HACCEL {
 		win.ACCEL{FVirt: alt, Key: co.VK('O'), Cmd: cmdStop},
 		win.ACCEL{FVirt: alt, Key: co.VK('C'), Cmd: cmdComment},
 		win.ACCEL{FVirt: key, Key: co.VK_F2, Cmd: cmdEdit},
+		win.ACCEL{FVirt: key, Key: co.VK_F3, Cmd: cmdTime},
 		win.ACCEL{FVirt: key, Key: co.VK_DELETE, Cmd: cmdDel},
 		win.ACCEL{FVirt: key, Key: co.VK_F1, Cmd: cmdHelp},
 	)
@@ -305,9 +298,6 @@ func (a *App) events() {
 		return 0
 	})
 	on.Wm(wmStart, func(_ ui.Wm) uintptr {
-		if a.opts.Open != "" && !a.opts.Start {
-			a.open(a.opts.Open)
-		}
 		if a.opts.Start {
 			a.start()
 		}
@@ -339,7 +329,7 @@ func (a *App) events() {
 	on.WmTimer(timerClock, func() { a.invalidateBar() })
 	on.WmClose(func() {
 		a.stop()
-		if !a.confirmSave() {
+		if !a.confirmExport() {
 			return
 		}
 		a.saveSettings()
@@ -396,9 +386,6 @@ func (a *App) events() {
 
 	commands := map[uint16]func(){
 		cmdNew:       a.newRecording,
-		cmdOpen:      a.openFile,
-		cmdSave:      func() { a.save() },
-		cmdSaveAs:    func() { a.saveAs() },
 		cmdExport:    func() { a.export() },
 		cmdSettings:  a.showSettings,
 		cmdExit:      func() { a.wnd.Hwnd().PostMessage(co.WM_CLOSE, 0, 0) },
@@ -408,6 +395,7 @@ func (a *App) events() {
 		cmdStop:      a.stop,
 		cmdComment:   a.comment,
 		cmdEdit:      a.editStep,
+		cmdTime:      a.editTime,
 		cmdBoxRemove: a.removeBox,
 		cmdBoxFirst:  a.firstOfBox,
 		cmdUnbox:     a.clearBoxes,
@@ -439,11 +427,9 @@ func (a *App) allowed(id uint16) bool {
 	switch id {
 	case cmdStop, cmdComment:
 		return busy
-	case cmdOpen:
-		return !busy
-	case cmdNew, cmdSave, cmdSaveAs, cmdExport:
+	case cmdNew, cmdExport:
 		return !busy && a.count() > 0
-	case cmdEdit, cmdDelete:
+	case cmdEdit, cmdTime, cmdDelete:
 		return !busy && a.selected() >= 0
 	case cmdUndo:
 		return !busy && a.rec != nil && a.rec.CanUndo()
@@ -469,8 +455,8 @@ func (a *App) allowed(id uint16) bool {
 }
 
 func (a *App) enableCommands() {
-	for _, id := range []uint16{cmdNew, cmdOpen, cmdSave, cmdSaveAs, cmdExport, cmdSettings, cmdUndo, cmdRedo, cmdStop, cmdComment,
-		cmdEdit, cmdBoxRemove, cmdBoxFirst, cmdUnbox, cmdDelete, cmdUpdate, cmdAbout} {
+	for _, id := range []uint16{cmdNew, cmdExport, cmdSettings, cmdUndo, cmdRedo, cmdStop, cmdComment,
+		cmdEdit, cmdTime, cmdBoxRemove, cmdBoxFirst, cmdUnbox, cmdDelete, cmdUpdate, cmdAbout} {
 		flags := uintptr(mfGrayed)
 		if a.allowed(id) {
 			flags = 0

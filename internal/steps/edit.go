@@ -3,10 +3,12 @@ package steps
 import (
 	"image"
 	"slices"
+	"time"
 )
 
-// After the recording its steps can be edited: a description changed, a
-// step deleted, a part of the screenshots masked. Every edit can be taken
+// After the recording its steps can be edited: a description changed, the
+// time that a step is shown, a step deleted, a part of the screenshots
+// masked. Every edit can be taken
 // back and done again, as often as there were edits.
 //
 // An edit never changes a step or a box where it is. It puts a changed copy
@@ -80,6 +82,24 @@ func (r *Recording) SetText(i int, text string) bool {
 	}
 	s := *r.steps[i]
 	s.Text, s.Edited = text, true
+	list := slices.Clone(r.steps)
+	list[i] = &s
+	r.commit(list, r.boxes, i)
+	return true
+}
+
+// SetShown sets how long step i is shown in the video, which is as long as
+// the step took until it is set. A time that is not between MinShown and
+// MaxShown, or that is the time already, changes nothing.
+func (r *Recording) SetShown(i int, d time.Duration) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d = d.Truncate(time.Millisecond)
+	if i < 0 || i >= len(r.steps) || d < MinShown || d > MaxShown || d == shown(r.steps, i, r.length()) {
+		return false
+	}
+	s := *r.steps[i]
+	s.Shown = d
 	list := slices.Clone(r.steps)
 	list[i] = &s
 	r.commit(list, r.boxes, i)

@@ -18,7 +18,6 @@ import (
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
-	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	comctl32 = windows.NewLazySystemDLL("comctl32.dll")
 	uxtheme  = windows.NewLazySystemDLL("uxtheme.dll")
@@ -73,8 +72,6 @@ var (
 	procEllipse               = gdi32.NewProc("Ellipse")
 	procGetStockObject        = gdi32.NewProc("GetStockObject")
 	procGdiFlush              = gdi32.NewProc("GdiFlush")
-
-	procGetLocaleInfoW = kernel32.NewProc("GetLocaleInfoW")
 
 	procShellExecuteW = shell32.NewProc("ShellExecuteW")
 
@@ -305,13 +302,4 @@ func keepOnScreen(h win.HWND) {
 	if x != rc.Left || y != rc.Top {
 		h.SetWindowPos(0, win.POINT{X: x, Y: y}, win.SIZE{}, co.SWP_NOSIZE|co.SWP_NOZORDER|co.SWP_NOACTIVATE)
 	}
-}
-
-// metric reports whether Windows measures in millimetres here, which is
-// where paper is A4.
-func metric() bool {
-	var measure uint32
-	const localeUserDefault, localeIMeasure, localeReturnNumber = 0x0400, 0x000D, 0x20000000
-	n, _, _ := procGetLocaleInfoW.Call(localeUserDefault, localeIMeasure|localeReturnNumber, uintptr(unsafe.Pointer(&measure)), 2)
-	return n == 0 || measure == 0
 }

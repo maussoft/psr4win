@@ -12,7 +12,7 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatalf("without a file: %+v", got)
 	}
 	s := Default()
-	s.Area, s.Format, s.Typed, s.OpenSaved, s.SaveType = AreaWindow, FormatJPEG, false, false, TypeRTF
+	s.Area, s.Format, s.Typed, s.OpenSaved = AreaWindow, FormatJPEG, false, false
 	s.SaveDir, s.X, s.Width, s.Height, s.Maximized = `C:\Users\me\Documents`, 40, 800, 600, true
 	s.BarX, s.BarY, s.BarPlaced = 500, 8, true
 	if err := s.Save(dir); err != nil {
@@ -30,17 +30,12 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatalf("with a partial file: %+v", got)
 	}
 	// Values that make no sense give way to the defaults.
-	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"area":"moon","format":"gif","saveType":"doc"}`), 0o600)
-	if got, d := Load(dir), Default(); got.Area != d.Area || got.Format != d.Format || got.SaveType != d.SaveType {
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"area":"moon","format":"gif"}`), 0o600)
+	if got, d := Load(dir), Default(); got.Area != d.Area || got.Format != d.Format {
 		t.Fatalf("with a strange file: %+v", got)
 	}
-	// A web page was a type once: now it is a video.
-	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"saveType":"html"}`), 0o600)
-	if got := Load(dir); got.SaveType != TypeMP4 {
-		t.Fatalf("with a web page as the last type: %+v", got)
-	}
 	// A setting that is no more, of an older version, is left alone.
-	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"maxShots":25,"typed":false}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"maxShots":25,"saveType":"old","typed":false}`), 0o600)
 	if got := Load(dir); got.Typed || got.Area != AreaScreen {
 		t.Fatalf("with a file of an older version: %+v", got)
 	}

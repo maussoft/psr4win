@@ -79,6 +79,37 @@ func (a *App) askText(title, prompt, value string) (string, bool) {
 	return result, accepted
 }
 
+// askLine asks for one line of text. check tells what is wrong with what
+// was entered, or nothing: with something wrong the dialog stays.
+func (a *App) askLine(title, prompt, value string, check func(string) string) (string, bool) {
+	wnd := newModal(a.wnd, ui.OptsModal().Title(title).Size(ui.Dpi(400, 112)))
+	label(wnd, prompt, 14, 10, 372)
+	edit := ui.NewEdit(wnd, ui.OptsEdit().Text(value).Position(ui.Dpi(14, 36)).Width(ui.DpiX(120)).
+		CtrlStyle(co.ES_AUTOHSCROLL))
+	ok, _ := okCancel(wnd, 194, 72)
+	wnd.On().WmCreate(func(_ ui.WmCreate) int {
+		wnd.UiThread(func() {
+			edit.Focus()
+			edit.SetSelection(0, -1)
+		})
+		return 0
+	})
+	result, accepted := "", false
+	ok.On().BnClicked(func() {
+		text := edit.Text()
+		if wrong := check(text); wrong != "" {
+			wnd.Hwnd().MessageBox(wrong, appName, co.MB_ICONEXCLAMATION)
+			edit.Focus()
+			edit.SetSelection(0, -1)
+			return
+		}
+		result, accepted = text, true
+		closeModal(wnd)
+	})
+	wnd.ShowModal()
+	return result, accepted
+}
+
 var (
 	areas   = []string{config.AreaScreen, config.AreaAll, config.AreaWindow}
 	formats = []string{config.FormatPNG, config.FormatJPEG}

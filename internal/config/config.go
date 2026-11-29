@@ -15,12 +15,10 @@ const (
 	AreaWindow = "window" // the window that is clicked or typed in
 )
 
-// The file formats of the screenshots and of the recording.
+// The file formats of the screenshots.
 const (
 	FormatPNG  = "png"
 	FormatJPEG = "jpeg"
-	TypeMP4    = "mp4"
-	TypeRTF    = "rtf"
 )
 
 // Settings is everything that is remembered between runs.
@@ -29,9 +27,8 @@ type Settings struct {
 	Format string `json:"format"`
 	Typed  bool   `json:"typed"` // what is typed is recorded, unless it is a password
 
-	OpenSaved bool   `json:"openSaved"` // open the file after saving it
-	SaveDir   string `json:"saveDir"`   // the folder of the last file
-	SaveType  string `json:"saveType"`  // and its type
+	OpenSaved bool   `json:"openSaved"` // open the video after exporting it
+	SaveDir   string `json:"saveDir"`   // the folder of the last video
 
 	// The window, in pixels; a width of 0 lets Windows choose.
 	X         int  `json:"x"`
@@ -48,7 +45,7 @@ type Settings struct {
 
 // Default returns the settings of a first run.
 func Default() *Settings {
-	return &Settings{Area: AreaScreen, Format: FormatPNG, Typed: true, OpenSaved: true, SaveType: TypeMP4}
+	return &Settings{Area: AreaScreen, Format: FormatPNG, Typed: true, OpenSaved: true}
 }
 
 // Dir returns the folder of the settings file.
@@ -82,9 +79,6 @@ func (s *Settings) Check() {
 	}
 	if s.Format != FormatPNG && s.Format != FormatJPEG {
 		s.Format = d.Format
-	}
-	if s.SaveType != TypeMP4 && s.SaveType != TypeRTF {
-		s.SaveType = d.SaveType
 	}
 }
 

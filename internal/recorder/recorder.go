@@ -348,10 +348,10 @@ func (r *Recorder) press(button string, e *mouseEvent) {
 	final := r.final(start.Add(hookTime)) // asked while the screenshot is taken
 	frame := r.capture(r.area(e.pt.image(), hwnd), &e.pt)
 	r.flushKeys(frame, final) // what was typed before this click is in the same screenshot
-	target, exe := r.target(hwnd, true)
+	target := r.target(hwnd, true)
 	step := r.add(steps.Action{Kind: steps.Click, Button: button}, target, &e.pt)
 	look := r.ask(e.pt, start)
-	r.finish(step, frame, look, e.pt.image(), controlRect(hwnd), windowDpi(hwnd), exe)
+	r.finish(step, frame, look, e.pt.image(), controlRect(hwnd), windowDpi(hwnd))
 	r.last = &press{button: button, pt: e.pt, time: e.time, slop: int32(8 * windowDpi(hwnd) / 96), step: step}
 }
 
@@ -371,10 +371,10 @@ func (r *Recorder) release(button string, e *mouseEvent) {
 		return
 	}
 	frame := r.capture(r.area(e.pt.image(), hwnd), &e.pt)
-	target, exe := r.target(hwnd, true)
+	target := r.target(hwnd, true)
 	step := r.add(steps.Action{Kind: steps.DragEnd, Button: button}, target, &e.pt)
 	look := r.ask(e.pt, start)
-	r.finish(step, frame, look, e.pt.image(), controlRect(hwnd), windowDpi(hwnd), exe)
+	r.finish(step, frame, look, e.pt.image(), controlRect(hwnd), windowDpi(hwnd))
 }
 
 // turn handles the mouse wheel. Turning on in the same window and the same
@@ -403,9 +403,9 @@ func (r *Recorder) turn(horizontal bool, delta int16, e *mouseEvent) {
 	}
 	frame := r.capture(r.area(e.pt.image(), hwnd), &e.pt)
 	r.flushKeys(frame, nil)
-	target, exe := r.target(hwnd, false)
+	target := r.target(hwnd, false)
 	step := r.add(steps.Action{Kind: steps.Wheel, Wheel: dir}, target, &e.pt)
-	r.finish(step, frame, nil, e.pt.image(), image.Rectangle{}, 96, exe)
+	r.finish(step, frame, nil, e.pt.image(), image.Rectangle{}, 96)
 	r.wheel = &scroll{root: root, dir: dir, time: e.time}
 	r.last, r.winAlone = nil, false
 }
@@ -515,22 +515,21 @@ func (r *Recorder) flushKeys(frame *steps.Frame, final *verdict) {
 		}
 		frame = r.capture(r.area(at, hwnd), nil)
 	}
-	target, exe := r.target(hwnd, false)
+	target := r.target(hwnd, false)
 	step := r.add(steps.Action{Kind: steps.Keyboard, Keys: r.keys.String()}, target, nil)
 	r.keys.Reset()
-	r.finish(step, frame, nil, image.Point{}, image.Rectangle{}, 96, exe)
+	r.finish(step, frame, nil, image.Point{}, image.Rectangle{}, 96)
 }
 
 // ---- steps ----
 
 // target tells what is known of a window without asking the program: the
 // title and the class of its top-level window, the program and, with
-// control, what the window class says of the control itself. It also
-// returns the file of the program.
-func (r *Recorder) target(hwnd uintptr, control bool) (steps.Target, string) {
+// control, what the window class says of the control itself.
+func (r *Recorder) target(hwnd uintptr, control bool) steps.Target {
 	var t steps.Target
 	if hwnd == 0 {
-		return t, ""
+		return t
 	}
 	root := ancestor(hwnd, gaRoot)
 	if root == 0 {
@@ -540,8 +539,7 @@ func (r *Recorder) target(hwnd uintptr, control bool) (steps.Target, string) {
 	if owner := ancestor(hwnd, gaRootOwner); t.Window == "" && owner != 0 && owner != root {
 		t.Window = windowText(owner) // a menu has no title; the window that owns it has
 	}
-	exe := programPath(hwnd)
-	if exe != "" {
+	if exe := programPath(hwnd); exe != "" {
 		t.Program = filepath.Base(exe)
 	}
 	if control {
@@ -551,7 +549,7 @@ func (r *Recorder) target(hwnd uintptr, control bool) (steps.Target, string) {
 			t.Name = strings.ReplaceAll(windowText(hwnd), "&", "") // the label, without the mark of its shortcut
 		}
 	}
-	return t, exe
+	return t
 }
 
 // controlRect is where a control is, when the window is one: a child of
@@ -597,7 +595,7 @@ func (r *Recorder) ask(pt point, start time.Time) *lookup {
 // the pointer, describes the step with it and makes the screenshot, with a
 // mark around the element when it is known where that is, or else around
 // the control.
-func (r *Recorder) finish(step *steps.Step, frame *steps.Frame, look *lookup, at image.Point, control image.Rectangle, dpi int, exe string) {
+func (r *Recorder) finish(step *steps.Step, frame *steps.Frame, look *lookup, at image.Point, control image.Rectangle, dpi int) {
 	if frame != nil {
 		r.waiting.Add(int64(len(frame.Pix)))
 	}
@@ -611,10 +609,8 @@ func (r *Recorder) finish(step *steps.Step, frame *steps.Frame, look *lookup, at
 			case <-time.After(answerTime):
 			}
 		}
-		info := programInfo(exe)
 		r.rec.Describe(step, func(s *steps.Step) {
 			t := &s.Target
-			t.Product, t.Version = info.product, info.version
 			if !el.found {
 				return
 			}

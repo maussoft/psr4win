@@ -45,16 +45,13 @@ func main() {
 }
 
 // parseArgs reads the command line, which is the one of psr.exe as far as
-// it goes: "/start" starts to record right away, "/output file" saves the
-// recording in that file when it stops and exits, and "/stop" stops the
-// psr4win that is recording. A name by itself is a recording file to open.
+// it goes: "/start" starts to record right away, "/output file" exports
+// the recording to that file when it stops and exits, and "/stop" stops the
+// psr4win that is recording.
 func parseArgs(args []string) (opts ui.Options, stop bool) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "-") {
-			if opts.Open == "" {
-				opts.Open = arg // a recording file, as Explorer passes one
-			}
 			continue
 		}
 		switch strings.ToLower(strings.TrimLeft(arg, "/-")) {

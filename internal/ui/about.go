@@ -157,7 +157,7 @@ func (a *App) checkForUpdates() {
 	}
 	ret, _ := h.MessageBox(fmt.Sprintf("%s %s is available (you have %s).\n\nDownload and install it now? %s closes during the installation.",
 		appName, r.Version, a.version, appName), appName, co.MB_YESNO|co.MB_ICONINFORMATION)
-	if ret != co.ID_YES || !a.confirmSave() {
+	if ret != co.ID_YES || !a.confirmExport() {
 		return
 	}
 	restore = waitCursor()

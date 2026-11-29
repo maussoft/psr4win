@@ -8,14 +8,13 @@ whoever has to solve the problem. Written in Go with
 
 It works like the original: Start Record, do the steps that show the problem,
 Stop Record, Export. The differences are in what you get. The recording is
-one video file that any player shows and that cannot hold a script (or a rich
-text file for a word processor), not a ZIP with an MHT that only Internet
-Explorer opens. It tells
+one small video file that any player shows and that cannot hold a script or
+a macro, not a ZIP with an MHT that only Internet Explorer opens. It tells
 what was typed, where the original only told that there was typing. It keeps
 the screenshot of every step, where the original dropped all but the last 25
-without saying so. And before you export you can look at every step, change its
-description, black out what is not for others to see on its screenshot, or
-delete it. Every one of those edits can be undone.
+without saying so. And before you export you can look at every step, change
+its description and how long it is shown, black out what is not for others to
+see on its screenshot, or delete it. Every one of those edits can be undone.
 
 There is no account and nothing is sent anywhere. psr4win listens to the mouse
 and the keyboard only while it records. What you type is in the recording,
@@ -50,16 +49,12 @@ except what goes into a password box; a setting turns that off.
   open.
 - No maximum number of screenshots. Problem Steps Recorder kept the last 25,
   or the number in its settings, and did not tell when it dropped the others.
-- Export as a video (MP4), which cannot hold a script or a macro, or as rich
-  text (RTF).
-- Save the recording as it is in a file of its own (.psr), to go on with it
-  later.
-- Every step has its time from the start of the recording.
+- Export as a video (MP4): one small file that cannot hold a script or a
+  macro and that plays everywhere.
+- Every step has its time from the start of the recording, and is shown in
+  the video for as long as it took, or for as long as you set.
 - Screenshots of the screen with the pointer, of all screens or of only the
   window, as PNG (sharp) or JPEG (smaller files).
-- Details of every step at the end of the file: the program with its version,
-  the window, the element and the place of the pointer. A long window title
-  is shortened in the description of a step and is in full there.
 - The command line of psr.exe: `/start`, `/output` and `/stop`.
 - Follows the light and dark app mode of Windows.
 - Checks for a newer release on request (Help, Check for Updates) and installs
@@ -134,6 +129,12 @@ After Stop Record the steps can be edited before they are exported.
 
 - Step, Edit Description (F2, Enter or a double click on the step) changes
   the text of a step.
+- Step, Edit Time (F3) sets how many seconds the step is shown in the video.
+  Until then that is as long as the step took, until the next one: a second
+  at least, and three for the last step. The time is above the screenshot,
+  next to the moment at which the step happened. Half a minute of looking
+  for something is half a minute of the same picture in the video, which is
+  what this is for.
 - Dragging on the screenshot draws a masking box: what is in it is black.
   Draw as many as needed, also one over the whole screenshot. Esc or the
   right mouse button gives up a box that is being drawn.
@@ -149,13 +150,13 @@ After Stop Record the steps can be edited before they are exported.
   Step menu too, with Remove All Masking Boxes for all boxes of the step.
 - Step, Delete Step (Del, when no box is selected) removes the step.
 - Edit, Undo (Ctrl+Z) takes the last edit back and Edit, Redo (Ctrl+Y) does
-  it again. That goes for every edit, back to the recording as it was made
-  or opened, until the window is closed or another recording comes in its
-  place. Saving and exporting do not end it.
+  it again. That goes for every edit, back to the recording as it was made,
+  until the window is closed or a new recording is started. Exporting does
+  not end it.
 
 Masking is done when the steps are exported. psr4win itself keeps every
-screenshot as it was made, which is what lets a box be taken off again. An
-export gets the screenshot without what is masked: the pixels under a box are
+screenshot as it was made, which is what lets a box be taken off again. The
+video gets the screenshot without what is masked: the pixels under a box are
 not in it, in any form.
 
 A box is a place on the screen. On a screenshot of another screen, or of
@@ -172,74 +173,47 @@ for the one that is open.
 | Screenshots show                                | The screen with the pointer (the default), all screens, or only the window that is clicked or typed in |
 | Screenshot format                               | PNG (sharp, the default) or JPEG (smaller files)                                                       |
 | Record what is typed, but not in password boxes | On by default. Off, keyboard input is told as Problem Steps Recorder did: `[... Tab ... Enter]`         |
-| Open the file after exporting it                | On by default: the export opens in the video player or the word processor                              |
+| Open the file after exporting it                | On by default: the video opens in the video player                                                     |
 
-## Files
+## The video
 
-There are two kinds of files: the recording file, which is yours, and the
-exports, which are for others.
+File, Export (Ctrl+E) writes the steps to one file: an MP4 video. psr4win
+keeps the recording itself in memory only, until the window is closed or a
+new recording is started.
 
-### The recording file
+A document can hold a script or a macro, and whoever gets one cannot see
+from the outside whether it does, which is why mail filters often stop them.
+A video is pictures and nothing else, so it can be sent to somebody who has
+no reason to trust you, and it plays where it lands: in a mail program, a
+chat, a ticket.
 
-File, Save (Ctrl+S) and File, Save As keep the recording in a file that ends
-in `.psr`, and File, Open (Ctrl+O) opens one again, as does a double click on
-it once psr4win is installed. It holds the steps as they were recorded: every
-screenshot as it was made, the descriptions and the masking boxes next to
-them, so a box can still be taken off later. The edits that
-could be undone are not in it: a recording that is opened has nothing to
-undo.
-
-A recording file is not for others: what a masking box hides is in it. What
-you send is an export.
-
-The file is a ZIP file with the screenshots as the PNG or JPEG files that
-they are and `recording.json`, the list of the steps.
-
-### Exports
-
-File, Export (Ctrl+E) writes the steps to one file for others, of one of two
-types.
-
-| Type                    | Opens in                                    |
-| ----------------------- | ------------------------------------------- |
-| MP4 Video (.mp4)        | any video player, browser or phone          |
-| Rich Text Format (.rtf) | Word, WordPad, LibreOffice Writer, word4win |
-
-The RTF file holds the screenshots and the texts. Its pages are landscape
-(A4, or Letter where Windows measures in inches) with one step on a page, and
-the details of the steps are at the end. It is the one to choose when the
-recording has to be edited further or pasted into a report.
-[word4win](https://github.com/mevdschee/word4win) opens it, and makes a PDF
-of it.
-
-### The video
-
-A web page can hold a script, and so can a PDF; a document can hold a macro.
-Whoever gets such a file cannot see from the outside whether it does, and
-mail filters often stop them for that reason. A video is pictures and
-nothing else, so it is the type to send to somebody who has no reason to
-trust you, and it plays where it lands: in a mail program, a chat, a ticket.
-
-- The video is the screenshots one after the other, each with its step above
-  it: the number, the time from the start of the recording and the
-  description. What is masked is not in it.
-- It goes as the recording went. A step is on from the moment it happened
-  until the next step, so the time in the video is the time in the
-  recording, and a pause of a minute is a minute of the same picture. Before
-  the first step it shows the title, and the last step stays on for three
-  seconds at least.
+- The video begins with the title for three seconds: when the recording was
+  made, how many steps it has and on which Windows. Then come the
+  screenshots one after the other, each with its step above it: the number,
+  the time from the start of the recording and the description. What is
+  masked is not in it.
+- A step is on for as long as it took, or for as long as you set with Edit
+  Time.
 - The steps are the chapters of the video. In a player that knows chapters,
   like VLC, the next and the previous chapter are the next and the previous
   step, which is the way to go through a long recording.
 - The texts are in the video as subtitles as well, so they are there as text
   and not only as pixels. A player shows them when subtitles are on.
-- It is H.264 in its most widely supported kind (Constrained Baseline), and
-  it is exact: a pixel in the video is the pixel of the screenshot, apart
-  from what all common video does to colour, which is kept for every two by
-  two pixels. Coloured text is a little less sharp for it.
-- psr4win writes the video itself, without a codec of Windows. It only
-  stores what changed from one step to the next, so a recording of screens
-  that differ little is small. A screen full of photos makes it large.
+- The name of the file ends in `.mp4`. Another ending is replaced by it.
+
+psr4win writes the video itself, without a codec of Windows, as H.264 in its
+most widely supported kind (Constrained Baseline). It is made to be small:
+
+- What did not change from one step to the next takes no room, and neither
+  does what only scrolled up or down.
+- Text and the lines of windows are kept as sharp as in the screenshot.
+  Photos and soft backgrounds are kept less precisely, which is hardly seen
+  and is where a picture costs most.
+- In a test, seven steps on a screen of 1280 by 800 pixels made a video of
+  46 KB. A screen full of photos takes more.
+
+Video keeps colour for every two by two pixels, so coloured text is a little
+less sharp than in the screenshot.
 
 ## Keyboard
 
@@ -249,10 +223,8 @@ trust you, and it plays where it lands: in a mail program, a chat, a ticket.
 | Alt+O                | Stop Record                                              |
 | Alt+C                | Add Comment                                              |
 | Ctrl+N               | New Recording                                            |
-| Ctrl+O               | Open a recording file                                    |
-| Ctrl+S               | Save the recording file                                  |
-| Ctrl+Shift+S         | Save As                                                  |
-| Ctrl+E               | Export                                                   |
+| Ctrl+E, Ctrl+S       | Export                                                   |
+| F3                   | Edit the time of the step                                |
 | F2, Enter            | Edit the description of the step                         |
 | Del                  | Remove the selected masking box, or else delete the step |
 | Shift+F10, Menu      | The menu of the step                                     |
@@ -270,15 +242,12 @@ without a mark and Esc cancels the comment.
     psr4win /start
     psr4win /start /output C:\Temp\steps.mp4
     psr4win /stop
-    psr4win C:\Temp\steps.psr
 
-`/start` starts to record right away. With `/output` the recording goes to
-that file when it stops, and psr4win exits: a recording file when the name
-ends in `.psr`, rich text when it ends in `.rtf` and a video otherwise (a
-name that does not end in `.mp4` gets that added). `/stop` stops the psr4win
-that is recording, from a script or another program; it exits with 1 when
-there is none. A name by itself is a recording file to open. The options of
-psr.exe that are not listed here are accepted and ignored.
+`/start` starts to record right away. With `/output` the recording is
+exported to that file when it stops, and psr4win exits. `/stop` stops the
+psr4win that is recording, from a script or another program; it exits with 1
+when there is none. The options of psr.exe that are not listed here are
+accepted and ignored.
 
 ## Install
 
@@ -289,8 +258,7 @@ installs `psr4win.exe` in `%LOCALAPPDATA%\Programs\psr4win` and adds a
 so it does not need admin rights. Newer versions replace older ones. The
 installer is signed by Maussoft B.V., see "Code signing" below.
 
-After the install `psr4win` works in the Run box, as `psr` did, and a
-recording file (`.psr`) opens in psr4win.
+After the install `psr4win` works in the Run box, as `psr` did.
 
 To use it without installing, download `psr4win-<version>-amd64.exe` instead
 and run it from anywhere. It is the same program the installer installs. The
@@ -321,9 +289,9 @@ It runs on 64-bit Windows 10 and 11.
 
 Settings (what the screenshots show, their format, whether what is typed is
 recorded, the window position and the folder of the last file) are in
-`%APPDATA%\psr4win\settings.json`. A recording is kept in memory until you save
-or export it; nothing is written to disk before that. The only network access
-is the update check you start yourself.
+`%APPDATA%\psr4win\settings.json`. A recording is kept in memory; nothing of
+it is written to disk before you export it. The only network access is the
+update check you start yourself.
 
 ## Build (on Linux)
 
@@ -387,11 +355,12 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
 
 - `internal/steps`: the recording. The steps and their descriptions, the names
   of keys and of kinds of elements, the screenshots (marks, PNG and JPEG),
-  the edits with undo and redo (`edit.go`), masking (`mask.go`), the recording
-  file (`file.go`) and the RTF and video exports. No user interface, tested on any platform.
-- `internal/video`: the MP4 file with H.264 video that a recording can be
-  exported as, see the top of `h264.go` for how it can be that small. Tested
-  on any platform, against ffmpeg when that is there.
+  the edits with undo and redo (`edit.go`), masking (`mask.go`) and the
+  export as a video (`video.go`). No user interface, tested on any platform.
+- `internal/video`: the MP4 file with H.264 video that a recording is
+  exported as: `encode.go` the encoder, see the top of `h264.go` for what it
+  does and leaves out, `tables.go` the codes of the standard and `mp4.go`
+  the file. Tested on any platform, against ffmpeg when that is there.
 - `internal/recorder`: what records. `recorder.go` the mouse and keyboard
   hooks and what becomes a step, `typing.go` what the keys type and whether
   that may be shown, `capture.go` the screenshots, `access.go` what is under
@@ -400,7 +369,7 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
 - `internal/ui`: the window. `app.go` the window and its commands, `record.go`
   starting and stopping, the bar, the list of steps and the edits of them,
   `preview.go` what the window draws, `boxes.go` drawing masking boxes on a
-  screenshot, `overlay.go` marking the area of a comment, `files.go` opening, saving and exporting,
+  screenshot, `overlay.go` marking the area of a comment, `files.go` exporting,
   `caption.go` the texts in the video, `dialogs.go` the settings and the text
   dialogs, `theme.go` light and dark.
 - `internal/config`, `internal/update`: settings and the update check.

@@ -4,8 +4,10 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/mevdschee/psr4win/internal/recorder"
@@ -37,7 +39,7 @@ func (a *App) record() {
 // start begins a new recording. The window becomes the bar first, so it is
 // out of the way and out of the screenshots when the first click comes.
 func (a *App) start() {
-	if a.state != stopped || !a.confirmSave() {
+	if a.state != stopped || !a.confirmExport() {
 		return
 	}
 	a.clear()
@@ -89,7 +91,7 @@ func (a *App) stop() {
 	h.SetForegroundWindow()
 	if a.opts.Output != "" && a.count() > 0 {
 		// Started with a file to save in: save and leave, as psr.exe did.
-		if a.output(a.opts.Output) {
+		if a.write(a.opts.Output, false) {
 			h.PostMessage(co.WM_CLOSE, 0, 0)
 		}
 	}
@@ -124,7 +126,7 @@ func (a *App) stepsChanged() {
 
 // newRecording throws the steps away.
 func (a *App) newRecording() {
-	if a.state != stopped || !a.confirmSave() {
+	if a.state != stopped || !a.confirmExport() {
 		return
 	}
 	a.clear()
@@ -337,6 +339,7 @@ func (a *App) stepMenu(at win.POINT) {
 		appendMenu(menu, flags, uintptr(id), text)
 	}
 	item(cmdEdit, "&Edit Description...\tF2")
+	item(cmdTime, "Edit &Time...\tF3")
 	item(cmdUnbox, "Remove &All Masking Boxes")
 	appendMenu(menu, mfSeparator, 0, "")
 	item(cmdDelete, "&Delete Step\tDel")
@@ -404,6 +407,35 @@ func (a *App) editStep() {
 	text, ok := a.askText("Edit Description", fmt.Sprintf("&Description of step %d:", i+1), s.Text)
 	a.list.Focus()
 	if text = strings.TrimSpace(text); ok && text != "" && a.rec.SetText(i, text) {
+		a.edited(i)
+	}
+}
+
+// seconds writes a time as a number of seconds, like 1.5.
+func seconds(d time.Duration) string {
+	return strconv.FormatFloat(d.Seconds(), 'f', -1, 64)
+}
+
+// editTime lets the user set how long the selected step is shown in the
+// video, in seconds. Until then it is as long as the step took.
+func (a *App) editTime() {
+	i := a.selected()
+	if _, ok := a.step(i); !ok || a.state != stopped {
+		return
+	}
+	var d time.Duration
+	_, ok := a.askLine("Edit Time", fmt.Sprintf("&Seconds that step %d is shown in the video:", i+1), seconds(a.rec.Shown(i)),
+		func(text string) string {
+			// A comma is a decimal point to many.
+			n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(text), ",", "."), 64)
+			d = time.Duration(n * float64(time.Second))
+			if err != nil || n != n || d < steps.MinShown || d > steps.MaxShown {
+				return "Enter a number of seconds between " + seconds(steps.MinShown) + " and " + seconds(steps.MaxShown) + "."
+			}
+			return ""
+		})
+	a.list.Focus()
+	if ok && a.rec.SetShown(i, d) {
 		a.edited(i)
 	}
 }

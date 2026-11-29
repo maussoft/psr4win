@@ -1,21 +1,16 @@
 package steps
 
 import (
-	"archive/zip"
 	"bytes"
-	"encoding/hex"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"image/png"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -92,21 +87,6 @@ func TestClock(t *testing.T) {
 	if a.At != 42*time.Second || b.At != 0 || c.At != 0 {
 		t.Errorf("steps at %v, %v and %v", a.At, b.At, c.At)
 	}
-}
-
-func TestDetailsKeepTitle(t *testing.T) {
-	// The description shortens the title of the window, the details do not.
-	long := "Report of the third quarter of the year, with the numbers.docx - Microsoft Word"
-	s := Step{Target: Target{Window: long, WindowClass: "OpusApp"}}
-	for _, d := range s.details() {
-		if d.name == "Window" {
-			if want := long + " (class OpusApp)"; d.value != want {
-				t.Errorf("window in the details: %q, want %q", d.value, want)
-			}
-			return
-		}
-	}
-	t.Error("no window in the details")
 }
 
 func TestKey(t *testing.T) {
@@ -238,15 +218,6 @@ func TestBoxes(t *testing.T) {
 			if black(pic.At(c.x, c.y)) != c.black {
 				t.Errorf("%s: pixel %d,%d of the picture: %v, black %v", format, c.x, c.y, pic.At(c.x, c.y), c.black)
 			}
-		}
-		// The file gets the screenshot with the boxes, not the one of the step.
-		var rtf bytes.Buffer
-		if err := r.WriteRTF(&rtf, A4); err != nil {
-			t.Fatal(err)
-		}
-		flat := strings.ReplaceAll(rtf.String(), "\r\n", "")
-		if !strings.Contains(flat, hex.EncodeToString(data)) || strings.Contains(flat, hex.EncodeToString(original.Image)) {
-			t.Errorf("%s: the RTF file does not have the screenshot with the boxes", format)
 		}
 		if !r.RemoveBox(one, 0) || r.RemoveBox(one, 0) || r.RemoveBox(two, 5) {
 			t.Fatalf("%s: did not remove the first box, or removed it twice", format)
@@ -527,10 +498,65 @@ func TestUndo(t *testing.T) {
 	}
 }
 
+func TestShown(t *testing.T) {
+	r := New("Windows", "psr4win test")
+	// Steps at 0:02, 0:03, twice 0:20 and 0:21.5.
+	for _, at := range []time.Duration{2 * time.Second, 3 * time.Second, 20 * time.Second, 20*time.Second + 300*time.Microsecond, 21500 * time.Millisecond} {
+		r.Add(&Step{Time: r.Started().Add(at)})
+	}
+	times := func() string {
+		var out []string
+		for i := range r.Len() {
+			out = append(out, r.Shown(i).String())
+		}
+		return strings.Join(out, " ")
+	}
+	// As long as it took, a second at least, and the last one three: the
+	// recording has not stopped.
+	if got, want := times(), "1s 17s 1s 1.5s 3s"; got != want {
+		t.Errorf("shown for %q, want %q", got, want)
+	}
+	// It stopped 10 seconds after the last step.
+	r.mu.Lock()
+	r.stopped = r.started.Add(31500 * time.Millisecond)
+	r.mu.Unlock()
+	if got, want := times(), "1s 17s 1s 1.5s 10s"; got != want {
+		t.Errorf("shown for %q, want %q", got, want)
+	}
+	// The user sets other times, which can be taken back.
+	if !r.SetShown(1, 2500*time.Millisecond) || !r.SetShown(4, 4*time.Second) || !r.SetShown(2, 200*time.Millisecond) {
+		t.Fatal("did not set the times")
+	}
+	if got, want := times(), "1s 2.5s 200ms 1.5s 4s"; got != want {
+		t.Errorf("shown for %q, want %q", got, want)
+	}
+	for _, c := range []struct {
+		i int
+		d time.Duration
+	}{{1, 2500 * time.Millisecond}, {0, time.Second}, {0, 0}, {0, 99 * time.Millisecond}, {0, 2 * time.Hour}, {9, time.Second}, {-1, time.Second}} {
+		if r.SetShown(c.i, c.d) {
+			t.Errorf("set step %d to %v", c.i+1, c.d)
+		}
+	}
+	// In the video they come after the title, one after the other.
+	all := r.scenes()
+	for i, want := range []time.Duration{3000, 4000, 6500, 6700, 8200} {
+		if all[i].begin != want*time.Millisecond || all[i].number != i+1 {
+			t.Errorf("step %d begins at %v, want %v", i+1, all[i].begin, want*time.Millisecond)
+		}
+	}
+	if at, ok := r.Undo(); !ok || at != 2 || r.Shown(2) != time.Second {
+		t.Errorf("after taking the last time back: step %d is shown for %v", at+1, r.Shown(2))
+	}
+	r.Delete(2) // the step after it now follows 17 seconds later
+	if got, want := times(), "1s 2.5s 1.5s 4s"; got != want {
+		t.Errorf("shown for %q, want %q", got, want)
+	}
+}
+
 func TestVideo(t *testing.T) {
 	r := New("Windows", "psr4win test")
-	// Steps at 0:02, 0:03 and 0:20, the last without a screenshot, and the
-	// second and third in the same millisecond once more.
+	// Steps at 0:02, 0:03 and 0:20, the last without a screenshot.
 	for i, at := range []time.Duration{2 * time.Second, 3 * time.Second, 20 * time.Second} {
 		s := &Step{Time: r.Started().Add(at), Text: "Step number " + strconv.Itoa(i+1) + "\r\nof three", Pending: i < 2}
 		r.Add(s)
@@ -546,22 +572,8 @@ func TestVideo(t *testing.T) {
 	}
 	r.AddBox(1, image.Rect(100, 50, 200, 100))
 	r.Stop() // right away: the last step is still shown for a while
-
-	// The video goes as the recording went.
-	list := r.Steps()
-	all := scenes(list, 0)
-	for i, want := range [][2]time.Duration{{2 * time.Second, time.Second}, {3 * time.Second, 17 * time.Second}, {20 * time.Second, 3 * time.Second}} {
-		if all[i].begin != want[0] || all[i].length != want[1] || all[i].number != i+1 {
-			t.Errorf("step %d begins at %v for %v, want %v", i+1, all[i].begin, all[i].length, want)
-		}
-	}
-	// A recording that went on after the last step, and steps at the same
-	// moment, of which each gets a millisecond.
-	list[2].At = list[1].At + 300*time.Microsecond
-	all = scenes(list, 30*time.Second)
-	if all[1].length != time.Millisecond || all[2].begin != 3001*time.Millisecond || all[2].length != 26999*time.Millisecond {
-		t.Errorf("steps at the same moment: %v for %v, then %v for %v", all[1].begin, all[1].length, all[2].begin, all[2].length)
-	}
+	// The second step took 17 seconds: the user makes that 5.
+	r.SetShown(1, 5*time.Second)
 
 	// The text of a step above its screenshot, here as a red bar.
 	var headings []string
@@ -621,15 +633,16 @@ func TestVideo(t *testing.T) {
 			t.Errorf("picture %d at %d,%d: %v, want %v", c.frame+1, c.x, c.y, p[:3], c.want)
 		}
 	}
-	// The texts are in the video as subtitles, at the times of the steps.
+	// The texts are in the video as subtitles: the title for 3 seconds,
+	// then the steps for 1, 5 and 3.
 	srt, err := exec.Command(ffmpeg, "-v", "error", "-i", path, "-map", "0:s:0", "-f", "srt", "-").CombinedOutput()
 	if err != nil {
 		t.Fatalf("ffmpeg cannot read the subtitles: %v\n%s", err, srt)
 	}
 	plain := regexp.MustCompile(`<[^>]*>|\r`).ReplaceAllString(string(srt), "")
-	for _, part := range []string{"00:00:00,000 --> 00:00:02,000\nRecorded on ", "00:00:02,000 --> 00:00:03,000\nStep 1: Step number 1 of three\n",
-		"00:00:03,000 --> 00:00:20,000\nStep 2: Step number 2 of three\n", "00:00:20,000 --> 00:00:22,900\nStep 3: Step number 3 of three\n",
-		"00:00:22,900 --> 00:00:23,000\nStep 3: Step number 3 of three\n"} {
+	for _, part := range []string{"00:00:00,000 --> 00:00:03,000\nRecorded on ", "00:00:03,000 --> 00:00:04,000\nStep 1: Step number 1 of three\n",
+		"00:00:04,000 --> 00:00:09,000\nStep 2: Step number 2 of three\n", "00:00:09,000 --> 00:00:11,900\nStep 3: Step number 3 of three\n",
+		"00:00:11,900 --> 00:00:12,000\nStep 3: Step number 3 of three\n"} {
 		if !strings.Contains(plain, part) {
 			t.Errorf("the subtitles do not have %q:\n%s", part, plain)
 		}
@@ -637,8 +650,8 @@ func TestVideo(t *testing.T) {
 	if probe, err := exec.LookPath("ffprobe"); err == nil {
 		out, _ := exec.Command(probe, "-v", "error", "-show_entries", "format=duration:chapter=start_time:chapter_tags=title",
 			"-of", "default=noprint_wrappers=1", path).CombinedOutput()
-		for _, part := range []string{"duration=23.000000", "start_time=0.000000", "TAG:title=Recorded Steps", "start_time=2.000000",
-			"start_time=3.000000", "start_time=20.000000", "TAG:title=Step 2: Step number 2 of three"} {
+		for _, part := range []string{"duration=12.000000", "start_time=0.000000", "TAG:title=Recorded Steps", "start_time=3.000000",
+			"start_time=4.000000", "start_time=9.000000", "TAG:title=Step 2: Step number 2 of three"} {
 			if !strings.Contains(string(out), part) {
 				t.Errorf("ffprobe does not tell %q:\n%s", part, out)
 			}
@@ -653,152 +666,6 @@ func TestVideo(t *testing.T) {
 		t.Errorf("a video of no steps: %v", err)
 	}
 	f.Close()
-}
-
-func TestFile(t *testing.T) {
-	r := New("Windows 11 (build 26100)", "psr4win 1.2.3")
-	shot(t, r, "png")
-	shot(t, r, "jpeg")
-	r.Add(&Step{Time: r.Started().Add(5 * time.Second), Action: Action{Kind: Comment, Text: "what\nis wrong"}, Text: "Comment: what is wrong"})
-	late := &Step{Time: r.Started().Add(7 * time.Second), Text: "Mouse wheel down", Note: "There is no screenshot.",
-		Action: Action{Kind: Wheel, Wheel: "down"},
-		Target: Target{Name: "List", Type: "list", Class: "SysListView32", ID: "1001", Window: "Files — café", WindowClass: "CabinetWClass",
-			Program: "explorer.exe", Product: "Windows Explorer", Version: "10.0.26100.1", X: -20, Y: 300, Pointer: true}}
-	r.Add(late)
-	keys := &Step{Time: r.Started().Add(8 * time.Second), Action: Action{Kind: Keyboard, Keys: `"a" Enter`}, Pending: true}
-	r.Add(keys)
-	if err := r.Shoot(keys, &Frame{Pix: make([]byte, 100*60*4), Rect: image.Rect(-300, 40, -200, 100)}, "png"); err != nil {
-		t.Fatal(err)
-	}
-	r.Describe(keys, func(*Step) {})
-	a := r.AddBox(0, image.Rect(110, 60, 150, 90))
-	r.AddBox(1, image.Rect(0, 0, 9, 9))
-	r.RemoveBox(a, 1)
-	r.SetText(1, "Typed the name")
-	r.Stop()
-
-	var file bytes.Buffer
-	if err := r.Save(&file); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Open(bytes.NewReader(file.Bytes()), int64(file.Len()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The recording is as it was, apart from the edits that could be taken
-	// back, which are not in the file.
-	if !got.started.Equal(r.started) || !got.stopped.Equal(r.stopped) || got.system != r.system || got.program != r.program {
-		t.Errorf("the recording: %v, %v, %q, %q", got.started, got.stopped, got.system, got.program)
-	}
-	if got.CanUndo() || got.CanRedo() || !r.CanUndo() {
-		t.Error("a recording that was opened has edits to take back")
-	}
-	want, have := r.Steps(), got.Steps()
-	if len(have) != len(want) {
-		t.Fatalf("%d steps, want %d", len(have), len(want))
-	}
-	for i := range want {
-		w, h := want[i], have[i]
-		if !h.Time.Equal(w.Time) || h.At != w.At.Truncate(time.Millisecond) || !bytes.Equal(h.Image, w.Image) || !slices.Equal(h.Boxes, w.Boxes) {
-			t.Errorf("step %d: time %v at %v, %d bytes, boxes %v; want %v at %v, %d bytes, boxes %v", i+1,
-				h.Time, h.At, len(h.Image), h.Boxes, w.Time, w.At, len(w.Image), w.Boxes)
-		}
-		// The rest, field by field.
-		w.Time, h.Time, w.At, h.At, w.Image, h.Image, w.Boxes, h.Boxes = time.Time{}, time.Time{}, 0, 0, nil, nil, nil, nil
-		if !reflect.DeepEqual(w, h) {
-			t.Errorf("step %d:\n got %+v\nwant %+v", i+1, h, w)
-		}
-	}
-	if got, want := boxes(got), "1 1 - - -"; got != want {
-		t.Errorf("boxes %q, want %q", got, want)
-	}
-	if got, want := boxes(r), "1 1 - - -"; got != want {
-		t.Errorf("boxes of the recording itself %q, want %q", got, want)
-	}
-	// It can be edited on: a new box gets a number of its own.
-	if id := got.AddBox(0, image.Rect(1, 1, 5, 5)); id == 0 || id == a || !got.CanUndo() {
-		t.Errorf("a new box in a recording that was opened: %d", id)
-	}
-	if b := got.BoxesAt(0); len(b) != 2 || b[0].ID == b[1].ID {
-		t.Errorf("boxes on the first step: %v", b)
-	}
-
-	// The file is a ZIP file with the list and the screenshots as files.
-	z, err := zip.NewReader(bytes.NewReader(file.Bytes()), int64(file.Len()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, f := range z.File {
-		names = append(names, f.Name)
-	}
-	if got, want := strings.Join(names, " "), "00001.png 00002.jpg 00005.png recording.json"; got != want {
-		t.Errorf("files %q, want %q", got, want)
-	}
-
-	// What is not a recording is not opened.
-	rezip := func(change func(name string, data []byte) (string, []byte)) []byte {
-		var out bytes.Buffer
-		w := zip.NewWriter(&out)
-		for _, f := range z.File {
-			rc, _ := f.Open()
-			data, _ := io.ReadAll(rc)
-			rc.Close()
-			if name, data := change(f.Name, data); name != "" {
-				fw, _ := w.Create(name)
-				fw.Write(data)
-			}
-		}
-		w.Close()
-		return out.Bytes()
-	}
-	list := func(old, new string) []byte {
-		return rezip(func(name string, data []byte) (string, []byte) {
-			if name == fileList {
-				if !bytes.Contains(data, []byte(old)) {
-					t.Fatalf("the list has no %q", old)
-				}
-				data = bytes.Replace(data, []byte(old), []byte(new), 1)
-			}
-			return name, data
-		})
-	}
-	for what, data := range map[string][]byte{
-		"an empty file":              nil,
-		"a text file":                []byte("Recorded Steps"),
-		"a ZIP file of other things": rezip(func(name string, data []byte) (string, []byte) { return "x" + name, data }),
-		"a list of another program":  list(`"format": "psr4win recording"`, `"format": "something else"`),
-		"a list that is no JSON":     list(`"format"`, `format`),
-		"a newer version":            list(`"version": 1`, `"version": 2`),
-		"a kind that is not known":   list(`"kind": "wheel"`, `"kind": "jump"`),
-		"steps in another order":     list(`"id": 2`, `"id": 1`),
-		"a box of no step":           list(`"from": 1`, `"from": 0`),
-		"a screenshot that is gone": rezip(func(name string, data []byte) (string, []byte) {
-			if name == "00002.jpg" {
-				return "", nil
-			}
-			return name, data
-		}),
-		"a screenshot that is no picture": rezip(func(name string, data []byte) (string, []byte) {
-			if name == "00001.png" {
-				return name, []byte("<script>alert(1)</script>")
-			}
-			return name, data
-		}),
-	} {
-		if r, err := Open(bytes.NewReader(data), int64(len(data))); err == nil {
-			t.Errorf("opened %s: %d steps", what, r.Len())
-		}
-	}
-	// And a list that changed in what it may: that is opened.
-	data := list(`"text": "Typed the name"`, `"text": "Typed another name"`)
-	other, err := Open(bytes.NewReader(data), int64(len(data)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, _ := other.Step(1); s.Text != "Typed another name" || !s.Edited {
-		t.Errorf("step 2 of a list that was changed: %q", s.Text)
-	}
 }
 
 func TestVideoSize(t *testing.T) {
@@ -1037,7 +904,7 @@ func testRecording(t *testing.T) *Recording {
 	}
 	click := add(Action{Kind: Click, Button: "Left"}, Target{Name: "Save <now> & \"exit\"", Type: "button",
 		Class: "Button", ID: "btnSave", Window: "Editor {1} \\ café", WindowClass: "EditorWnd",
-		Program: "editor.exe", Product: "Editor", Version: "2.0", X: 115, Y: 57, Pointer: true})
+		Program: "editor.exe", X: 115, Y: 57, Pointer: true})
 	if err := r.Shoot(click, testFrame(), "png", Mark{Rect: image.Rect(110, 55, 120, 60), Width: 2}); err != nil {
 		t.Fatal(err)
 	}
@@ -1082,56 +949,6 @@ func TestRecording(t *testing.T) {
 	r.Delete(7)
 	if s, _ := r.Step(0); r.Len() != 2 || s.Text != "Typed the name" {
 		t.Errorf("after Delete: %d steps, first %q", r.Len(), s.Text)
-	}
-}
-
-func TestWriteRTF(t *testing.T) {
-	r := testRecording(t)
-	var buf bytes.Buffer
-	if err := r.WriteRTF(&buf, Letter); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	for _, want := range []string{
-		`{\rtf1\ansi`, `\paperw15840\paperh12240\landscape`, `\b Recorded Steps\b0`,
-		`Left click on "Save <now> & "exit"" (button) in window "Editor \{1\} \\ caf\u233?"`,
-		`{\pict\pngblip\picw40\pich20\picwgoal600\pichgoal300`,
-		`{\pict\jpegblip\picw40\pich20\picwgoal600\pichgoal300`,
-		`Comment: It should not close.`, `\i No screenshot.\i0`,
-		`\b Additional details\b0`, `Program\cf0\tab Editor 2.0 (editor.exe)`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the RTF lacks %s", want)
-		}
-	}
-	if !strings.HasSuffix(out, "}\r\n") || strings.Count(out, "{")-strings.Count(out, `\{`) != strings.Count(out, "}")-strings.Count(out, `\}`) {
-		t.Error("the braces of the RTF do not match")
-	}
-	// The screenshots are whole in the file, as hex digits.
-	picts := regexp.MustCompile(`(?s)\\pichgoal\d+\r\n([0-9a-f\r\n]+)\}`).FindAllStringSubmatch(out, -1)
-	if len(picts) != 2 {
-		t.Fatalf("%d pictures", len(picts))
-	}
-	for i, p := range picts {
-		data, err := hex.DecodeString(strings.NewReplacer("\r", "", "\n", "").Replace(p[1]))
-		step, _ := r.Step(i)
-		if err != nil || !bytes.Equal(data, step.Image) {
-			t.Errorf("picture %d is not the one of the step: %v", i+1, err)
-		}
-	}
-}
-
-func TestFit(t *testing.T) {
-	for _, c := range [][6]int{
-		{600, 300, 1000, 1000, 600, 300},    // fits
-		{2000, 1000, 1000, 1000, 1000, 500}, // too wide
-		{1000, 2000, 1000, 1000, 500, 1000}, // too high
-		{4000, 3000, 1000, 500, 666, 500},   // both
-		{28800, 16200, 15398, 8066, 14340, 8066},
-	} {
-		if w, h := fit(c[0], c[1], c[2], c[3]); w != c[4] || h != c[5] {
-			t.Errorf("fit(%d, %d, %d, %d) = %d, %d; want %d, %d", c[0], c[1], c[2], c[3], w, h, c[4], c[5])
-		}
 	}
 }
 

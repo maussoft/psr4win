@@ -6,11 +6,7 @@
 package recorder
 
 import (
-	"fmt"
 	"image"
-	"path/filepath"
-	"strings"
-	"sync"
 	"syscall"
 	"unsafe"
 
@@ -372,64 +368,4 @@ func programPath(hwnd uintptr) string {
 		return ""
 	}
 	return syscall.UTF16ToString(buf[:n])
-}
-
-// fileInfo is what a program file tells about itself.
-type fileInfo struct{ product, version string }
-
-var (
-	fileInfos   = map[string]fileInfo{}
-	fileInfosMu sync.Mutex
-)
-
-// programInfo reads the description and the version of a program file from
-// its version resource. The file is read once.
-func programInfo(path string) fileInfo {
-	if path == "" {
-		return fileInfo{}
-	}
-	fileInfosMu.Lock()
-	defer fileInfosMu.Unlock()
-	key := strings.ToLower(path)
-	if fi, ok := fileInfos[key]; ok {
-		return fi
-	}
-	fi := readFileInfo(path)
-	fileInfos[key] = fi
-	return fi
-}
-
-func readFileInfo(path string) (fi fileInfo) {
-	size, err := windows.GetFileVersionInfoSize(path, nil)
-	if err != nil || size == 0 {
-		return
-	}
-	block := make([]byte, size)
-	if windows.GetFileVersionInfo(path, 0, size, unsafe.Pointer(&block[0])) != nil {
-		return
-	}
-	var fixed *windows.VS_FIXEDFILEINFO
-	var n uint32
-	if windows.VerQueryValue(unsafe.Pointer(&block[0]), `\`, unsafe.Pointer(&fixed), &n) == nil && fixed != nil && n >= uint32(unsafe.Sizeof(*fixed)) {
-		v := []uint32{fixed.FileVersionMS >> 16, fixed.FileVersionMS & 0xFFFF, fixed.FileVersionLS >> 16, fixed.FileVersionLS & 0xFFFF}
-		fi.version = fmt.Sprintf("%d.%d.%d.%d", v[0], v[1], v[2], v[3])
-	}
-	// The description, in the first language that the file has.
-	var langs *[2]uint16
-	sub := `\StringFileInfo\040904B0\FileDescription`
-	if windows.VerQueryValue(unsafe.Pointer(&block[0]), `\VarFileInfo\Translation`, unsafe.Pointer(&langs), &n) == nil && langs != nil && n >= 4 {
-		const digits = "0123456789ABCDEF"
-		hex := func(v uint16) string {
-			return string([]byte{digits[v>>12], digits[v>>8&15], digits[v>>4&15], digits[v&15]})
-		}
-		sub = `\StringFileInfo\` + hex(langs[0]) + hex(langs[1]) + `\FileDescription`
-	}
-	var text *uint16
-	if windows.VerQueryValue(unsafe.Pointer(&block[0]), sub, unsafe.Pointer(&text), &n) == nil && text != nil && n > 0 {
-		fi.product = strings.TrimSpace(windows.UTF16PtrToString(text))
-	}
-	if fi.product == "" {
-		fi.product = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	}
-	return
 }

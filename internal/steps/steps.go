@@ -1,6 +1,5 @@
 // Package steps is the recording of psr4win: the steps with their
-// descriptions and screenshots, and the HTML and RTF files that are made of
-// them. It has no user interface and is tested on any platform.
+// descriptions and screenshots, and the video that is made of them. It has no user interface and is tested on any platform.
 package steps
 
 import (
@@ -50,8 +49,6 @@ type Target struct {
 	WindowClass string
 
 	Program string // the file name of the program: "notepad.exe"
-	Product string // what the program calls itself: "Notepad"
-	Version string // of the program
 
 	X, Y    int  // the pointer, on the screen
 	Pointer bool // X and Y are set
@@ -69,6 +66,10 @@ type Step struct {
 	// user changes it.
 	Text   string
 	Edited bool
+
+	// Shown is how long the step is shown in the video, when the user set
+	// that: without it, it is as long as the step took. See Recording.Shown.
+	Shown time.Duration
 
 	// The screenshot, as a PNG or JPEG file. Without one, Note tells why.
 	Image         []byte
@@ -88,11 +89,9 @@ type Step struct {
 
 // In a description the name of an element is maxName characters at most
 // and the title of a window maxTitle: a description is a line in a list.
-// The details of a step have them as they are, up to maxDetail.
 const (
-	maxName   = 80
-	maxTitle  = 40
-	maxDetail = 300
+	maxName  = 80
+	maxTitle = 40
 )
 
 // oneLine makes a text one line.
@@ -351,57 +350,4 @@ func (in info) summary(steps int) string {
 		b.WriteString(" " + in.system + ".")
 	}
 	return b.String()
-}
-
-// detail is one line of the details of a step.
-type detail struct{ name, value string }
-
-// details lists what is known about a step beyond its description.
-func (s *Step) details() []detail {
-	var out []detail
-	add := func(name, value string) {
-		if value = cut(oneLine(value), maxDetail); value != "" {
-			out = append(out, detail{name, value})
-		}
-	}
-	t := s.Target
-	program := t.Product
-	if t.Version != "" && program != "" {
-		program += " " + t.Version
-	}
-	if t.Program != "" {
-		if program != "" {
-			program += " (" + t.Program + ")"
-		} else {
-			program = t.Program
-		}
-	}
-	add("Program", program)
-	window := t.Window
-	if t.WindowClass != "" {
-		if window != "" {
-			window += " (class " + t.WindowClass + ")"
-		} else {
-			window = "class " + t.WindowClass
-		}
-	}
-	add("Window", window)
-	element := t.Name
-	if t.Type != "" {
-		if element != "" {
-			element += " (" + t.Type + ")"
-		} else {
-			element = t.Type
-		}
-	}
-	add("Element", element)
-	add("Control class", t.Class)
-	add("Automation ID", t.ID)
-	if t.Pointer {
-		add("Pointer", strconv.Itoa(t.X)+", "+strconv.Itoa(t.Y))
-	}
-	if s.Width > 0 {
-		add("Screenshot", strconv.Itoa(s.Width)+" x "+strconv.Itoa(s.Height))
-	}
-	return out
 }
