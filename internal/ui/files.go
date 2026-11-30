@@ -91,7 +91,7 @@ func (a *App) write(path string, open bool) bool {
 	tmp := path + ".psr4win.tmp"
 	f, err := os.Create(tmp)
 	if err == nil {
-		err = a.rec.WriteMP4(f, caption)
+		err = a.rec.WriteMP4(f)
 		if cerr := f.Close(); err == nil {
 			err = cerr
 		}

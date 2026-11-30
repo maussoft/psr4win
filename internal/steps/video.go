@@ -11,20 +11,21 @@ import (
 	"github.com/mevdschee/psr4win/internal/video"
 )
 
-// A recording is exported as a video: the screenshots one after the other,
-// each with the text of its step above it. A video file is pictures and
-// nothing else. It cannot hold a script or a macro, so it can be opened
-// without a thought, and every player, browser and phone shows it.
+// A recording is exported as a video: the screenshots one after the other.
+// A video file is pictures and nothing else. It cannot hold a script or a
+// macro, so it can be opened without a thought, and every player, browser
+// and phone shows it.
 //
-// The video begins with the title. After it each step is on for as long as
-// it took, until the next step, unless the user set another time for it.
-// The steps are the chapters of the video, for players that can go from
-// chapter to chapter, and their texts are in it as subtitles as well, so
-// the file has them as text too.
+// The pictures are the screenshots as they are, with nothing drawn on
+// them. The texts of the steps are in the video as subtitles, one for each
+// step, and as the names of its chapters, for players that can go from
+// chapter to chapter. When the recording was made, and on what, is in the
+// title and the comment of the file.
+//
+// Each step is on for as long as it took, until the next step, unless the
+// user set another time for it.
 
 const (
-	// titleShow is how long the title is shown, before the first step.
-	titleShow = 3 * time.Second
 	// A step is shown for stepShow at least, unless the user sets less: a
 	// step that happened in the same moment as the next would not be seen.
 	stepShow = time.Second
@@ -42,11 +43,6 @@ const (
 	MinShown = 100 * time.Millisecond
 	MaxShown = time.Hour
 )
-
-// Caption draws the text of a step for the video: a picture of width by
-// height with the heading and under it the text. Drawing text takes the
-// fonts of the system, which this package stays away from.
-type Caption func(heading, text string, width, height int) *image.RGBA
 
 // shown returns how long step i of a list is shown in the video. end is
 // when the recording stopped, from its start.
@@ -87,18 +83,18 @@ type scene struct {
 	begin, length time.Duration
 }
 
-// heading is the line above the text of a step: which step it is and when
-// it happened.
-func (s *scene) heading(of int) string {
-	return fmt.Sprintf("Step %d of %d  ·  %s", s.number, of, Clock(s.At))
+// subtitle is the text of a step in the video: which step it is, when it
+// happened and what it was.
+func (s *scene) subtitle() string {
+	return fmt.Sprintf("Step %d (%s): %s", s.number, Clock(s.At), oneLine(s.Text))
 }
 
-// scenes places the steps in the video, after the title.
+// scenes places the steps in the video, one after the other.
 func (r *Recording) scenes() []scene {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]scene, len(r.steps))
-	begin := titleShow
+	begin := time.Duration(0)
 	for i, s := range r.steps {
 		out[i] = scene{Step: r.withBoxes(s), number: i + 1, begin: begin, length: shown(r.steps, i, r.length())}
 		begin += out[i].length
@@ -108,21 +104,14 @@ func (r *Recording) scenes() []scene {
 
 // videoSize returns the size of the pictures of the video for screenshots
 // of at most w by h: both even, and the screenshots made smaller by a
-// whole number, shrink, when they are larger than a video can be. captionH
-// is the height of the text above the screenshot.
-func videoSize(w, h int, caption bool) (width, height, captionH, shrink int) {
+// whole number, shrink, when they are larger than a video can be.
+func videoSize(w, h int) (width, height, shrink int) {
 	if w <= 0 || h <= 0 {
 		w, h = 1280, 720
 	}
 	for shrink = 1; ; shrink++ {
 		width, height = (w+shrink-1)/shrink, (h+shrink-1)/shrink
 		width += width & 1
-		if caption {
-			// Three lines of text that can be read when the video is
-			// shown smaller than it is.
-			captionH = min(max(width/14, 72), 220) &^ 1
-		}
-		height += captionH
 		height += height & 1
 		if ((width+15)/16)*((height+15)/16)*256 <= video.MaxPixels {
 			return
@@ -155,10 +144,8 @@ func smaller(src *image.RGBA, shrink int) *image.RGBA {
 	return dst
 }
 
-// WriteMP4 writes the recording as a video, see above. caption draws the
-// texts; without it the video is the screenshots only, with the texts as
-// subtitles.
-func (r *Recording) WriteMP4(w io.WriteSeeker, caption Caption) error {
+// WriteMP4 writes the recording as a video, see above.
+func (r *Recording) WriteMP4(w io.WriteSeeker) error {
 	in, _ := r.export()
 	all := r.scenes()
 	maxW, maxH := 0, 0
@@ -167,31 +154,14 @@ func (r *Recording) WriteMP4(w io.WriteSeeker, caption Caption) error {
 			maxW, maxH = max(maxW, s.Width), max(maxH, s.Height)
 		}
 	}
-	width, height, captionH, shrink := videoSize(maxW, maxH, caption != nil)
+	width, height, shrink := videoSize(maxW, maxH)
 	out, err := video.NewWriter(w, width, height)
 	if err != nil {
 		return err
 	}
+	out.Title, out.Comment = Title, in.summary(len(all))
 	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
 	back := image.NewUniform(color.RGBA{0x20, 0x20, 0x20, 0xFF})
-	frame := func(heading, text string, s *Step) {
-		draw.Draw(canvas, canvas.Rect, back, image.Point{}, draw.Src)
-		if caption != nil {
-			if bar := caption(heading, text, width, captionH); bar != nil {
-				draw.Draw(canvas, image.Rect(0, 0, width, captionH), bar, bar.Bounds().Min, draw.Src)
-			}
-		}
-		if s == nil {
-			return
-		}
-		// The screenshot without what is masked, in the middle under the
-		// text.
-		if pic := s.Picture(); pic != nil {
-			pic = smaller(pic, shrink)
-			at := image.Pt((width-pic.Rect.Dx())/2, captionH)
-			draw.Draw(canvas, pic.Rect.Add(at), pic, image.Point{}, draw.Src)
-		}
-	}
 	// add puts the picture in the video for a time. The last picture of
 	// all comes a second time just before the end, see endShow.
 	add := func(length time.Duration, chapter, text string, last bool) error {
@@ -203,16 +173,25 @@ func (r *Recording) WriteMP4(w io.WriteSeeker, caption Caption) error {
 		}
 		return out.Add(canvas, length, chapter, text)
 	}
-	summary := in.summary(len(all))
-	frame(Title, summary, nil)
-	if err := add(titleShow, Title, summary, len(all) == 0); err != nil {
-		return err
-	}
 	for i := range all {
 		s := &all[i]
-		frame(s.heading(len(all)), s.Text, &s.Step)
-		text := fmt.Sprintf("Step %d: %s", s.number, oneLine(s.Text))
-		if err := add(s.length, text, text, i == len(all)-1); err != nil {
+		// The screenshot without what is masked, in the middle of a dark
+		// picture when it is smaller than the largest. A step without a
+		// screenshot is dark.
+		draw.Draw(canvas, canvas.Rect, back, image.Point{}, draw.Src)
+		if pic := s.Picture(); pic != nil {
+			pic = smaller(pic, shrink)
+			at := image.Pt((width-pic.Rect.Dx())/2, (height-pic.Rect.Dy())/2)
+			draw.Draw(canvas, pic.Rect.Add(at), pic, image.Point{}, draw.Src)
+		}
+		if err := add(s.length, fmt.Sprintf("Step %d: %s", s.number, oneLine(s.Text)), s.subtitle(), i == len(all)-1); err != nil {
+			return err
+		}
+	}
+	if len(all) == 0 {
+		// A video has to have a picture.
+		draw.Draw(canvas, canvas.Rect, back, image.Point{}, draw.Src)
+		if err := add(lastShow, "", "", true); err != nil {
 			return err
 		}
 	}

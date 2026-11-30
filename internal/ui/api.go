@@ -142,8 +142,6 @@ const (
 	dtNoPrefix   = 0x0800
 	dtEndEllipse = 0x8000
 
-	dtEditControl = 0x2000 // no half lines at the bottom
-
 	wmSettingChange    = 0x001A
 	wmUser             = 0x0400
 	spiNonClientMetric = 0x0029

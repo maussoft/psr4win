@@ -187,18 +187,20 @@ A video is pictures and nothing else, so it can be sent to somebody who has
 no reason to trust you, and it plays where it lands: in a mail program, a
 chat, a ticket.
 
-- The video begins with the title for three seconds: when the recording was
-  made, how many steps it has and on which Windows. Then come the
-  screenshots one after the other, each with its step above it: the number,
-  the time from the start of the recording and the description. What is
-  masked is not in it.
+- The pictures of the video are the screenshots, one after the other, with
+  nothing drawn on them. What is masked is not in them.
+- The texts are a subtitle track in the file: for every step its number,
+  its time from the start of the recording and its description. They are
+  text, not pixels, so a player can show them or not. VLC shows them when
+  the video opens, and V turns them off and on.
 - A step is on for as long as it took, or for as long as you set with Edit
   Time.
 - The steps are the chapters of the video. In a player that knows chapters,
   like VLC, the next and the previous chapter are the next and the previous
   step, which is the way to go through a long recording.
-- The texts are in the video as subtitles as well, so they are there as text
-  and not only as pixels. A player shows them when subtitles are on.
+- When the recording was made, how many steps it has and on which Windows
+  is in the title and the comment of the file, which a player shows as the
+  information about it.
 - The name of the file ends in `.mp4`. Another ending is replaced by it.
 
 psr4win writes the video itself, without a codec of Windows, as H.264 in its
@@ -209,8 +211,8 @@ most widely supported kind (Constrained Baseline). It is made to be small:
 - Text and the lines of windows are kept as sharp as in the screenshot.
   Photos and soft backgrounds are kept less precisely, which is hardly seen
   and is where a picture costs most.
-- In a test, seven steps on a screen of 1280 by 800 pixels made a video of
-  46 KB. A screen full of photos takes more.
+- In a test, seven steps of filling in a form on a screen of 1280 by 800
+  pixels made a video of 22 KB. A screen full of photos takes more.
 
 Video keeps colour for every two by two pixels, so coloured text is a little
 less sharp than in the screenshot.
@@ -370,8 +372,7 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
   starting and stopping, the bar, the list of steps and the edits of them,
   `preview.go` what the window draws, `boxes.go` drawing masking boxes on a
   screenshot, `overlay.go` marking the area of a comment, `files.go` exporting,
-  `caption.go` the texts in the video, `dialogs.go` the settings and the text
-  dialogs, `theme.go` light and dark.
+  `dialogs.go` the settings and the text dialogs, `theme.go` light and dark.
 - `internal/config`, `internal/update`: settings and the update check.
 
 ## License

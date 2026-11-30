@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/color"
-	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"os"
@@ -538,9 +537,9 @@ func TestShown(t *testing.T) {
 			t.Errorf("set step %d to %v", c.i+1, c.d)
 		}
 	}
-	// In the video they come after the title, one after the other.
+	// In the video they come one after the other.
 	all := r.scenes()
-	for i, want := range []time.Duration{3000, 4000, 6500, 6700, 8200} {
+	for i, want := range []time.Duration{0, 1000, 3500, 3700, 5200} {
 		if all[i].begin != want*time.Millisecond || all[i].number != i+1 {
 			t.Errorf("step %d begins at %v, want %v", i+1, all[i].begin, want*time.Millisecond)
 		}
@@ -575,42 +574,31 @@ func TestVideo(t *testing.T) {
 	// The second step took 17 seconds: the user makes that 5.
 	r.SetShown(1, 5*time.Second)
 
-	// The text of a step above its screenshot, here as a red bar.
-	var headings []string
-	caption := func(heading, text string, w, h int) *image.RGBA {
-		headings = append(headings, heading+" | "+text)
-		img := image.NewRGBA(image.Rect(0, 0, w, h))
-		draw.Draw(img, img.Rect, image.NewUniform(color.RGBA{0xC0, 0, 0, 0xFF}), image.Point{}, draw.Src)
-		return img
-	}
 	path := filepath.Join(t.TempDir(), "steps.mp4")
 	f, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.WriteMP4(f, caption); err != nil {
+	if err := r.WriteMP4(f); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
-	if len(headings) != 4 || !strings.HasPrefix(headings[0], "Recorded Steps | Recorded on ") || !strings.Contains(headings[0], ", 3 steps.") ||
-		headings[2] != "Step 2 of 3  ·  0:03 | Step number 2\r\nof three" {
-		t.Errorf("captions: %q", headings)
-	}
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg to play the video with")
 	}
-	// The title and the three steps, 320 by 200 with 72 for the text above.
+	// The three steps, as large as the screenshots and with nothing else
+	// in the picture.
 	raw, err := exec.Command(ffmpeg, "-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgb24", "-fps_mode", "passthrough", "-").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The last one comes twice: once more just before the end.
-	const w, h = 320, 272
-	if len(raw) != 5*w*h*3 {
-		t.Fatalf("%d bytes of pictures, want 5 of %d by %d", len(raw), w, h)
+	const w, h = 320, 200
+	if len(raw) != 4*w*h*3 {
+		t.Fatalf("%d bytes of pictures, want 4 of %d by %d", len(raw), w, h)
 	}
-	if !bytes.Equal(raw[3*w*h*3:4*w*h*3], raw[4*w*h*3:]) {
+	if !bytes.Equal(raw[2*w*h*3:3*w*h*3], raw[3*w*h*3:]) {
 		t.Error("the last picture is not the one before it once more")
 	}
 	near := func(frame, x, y int, c color.RGBA) bool {
@@ -618,51 +606,50 @@ func TestVideo(t *testing.T) {
 		d := func(a, b byte) bool { return int(a)-int(b) < 6 && int(b)-int(a) < 6 }
 		return d(p[0], c.R) && d(p[1], c.G) && d(p[2], c.B)
 	}
-	red, grey, dark, black := color.RGBA{0xC0, 0, 0, 0xFF}, color.RGBA{0x80, 0x80, 0x80, 0xFF}, color.RGBA{0x20, 0x20, 0x20, 0xFF}, color.RGBA{0, 0, 0, 0xFF}
+	grey, dark, black := color.RGBA{0x80, 0x80, 0x80, 0xFF}, color.RGBA{0x20, 0x20, 0x20, 0xFF}, color.RGBA{0, 0, 0, 0xFF}
 	for _, c := range []struct {
 		frame, x, y int
 		want        color.RGBA
 	}{
-		{0, 10, 10, red}, {0, 10, 80, dark}, {0, 150, 72 + 75, dark},
-		{1, 10, 10, red}, {1, 10, 80, grey}, {1, 150, 72 + 75, grey}, {1, 310, 265, grey},
-		{2, 10, 10, red}, {2, 10, 80, grey}, {2, 150, 72 + 75, black}, {2, 104, 72 + 54, black}, {2, 90, 72 + 75, grey},
-		{3, 10, 10, red}, {3, 10, 80, dark}, {3, 150, 72 + 75, dark},
+		{0, 2, 2, grey}, {0, 150, 75, grey}, {0, 317, 197, grey},
+		{1, 2, 2, grey}, {1, 150, 75, black}, {1, 104, 54, black}, {1, 90, 75, grey}, {1, 317, 197, grey},
+		{2, 2, 2, dark}, {2, 150, 75, dark}, {2, 317, 197, dark},
 	} {
 		if !near(c.frame, c.x, c.y, c.want) {
 			p := raw[c.frame*w*h*3+(c.y*w+c.x)*3:]
 			t.Errorf("picture %d at %d,%d: %v, want %v", c.frame+1, c.x, c.y, p[:3], c.want)
 		}
 	}
-	// The texts are in the video as subtitles: the title for 3 seconds,
-	// then the steps for 1, 5 and 3.
+	// The texts are in the video as subtitles, with the time of the step in
+	// the recording: the steps are shown for 1, 5 and 3 seconds.
 	srt, err := exec.Command(ffmpeg, "-v", "error", "-i", path, "-map", "0:s:0", "-f", "srt", "-").CombinedOutput()
 	if err != nil {
 		t.Fatalf("ffmpeg cannot read the subtitles: %v\n%s", err, srt)
 	}
 	plain := regexp.MustCompile(`<[^>]*>|\r`).ReplaceAllString(string(srt), "")
-	for _, part := range []string{"00:00:00,000 --> 00:00:03,000\nRecorded on ", "00:00:03,000 --> 00:00:04,000\nStep 1: Step number 1 of three\n",
-		"00:00:04,000 --> 00:00:09,000\nStep 2: Step number 2 of three\n", "00:00:09,000 --> 00:00:11,900\nStep 3: Step number 3 of three\n",
-		"00:00:11,900 --> 00:00:12,000\nStep 3: Step number 3 of three\n"} {
+	for _, part := range []string{"00:00:00,000 --> 00:00:01,000\nStep 1 (0:02): Step number 1 of three\n",
+		"00:00:01,000 --> 00:00:06,000\nStep 2 (0:03): Step number 2 of three\n", "00:00:06,000 --> 00:00:08,900\nStep 3 (0:20): Step number 3 of three\n",
+		"00:00:08,900 --> 00:00:09,000\nStep 3 (0:20): Step number 3 of three\n"} {
 		if !strings.Contains(plain, part) {
 			t.Errorf("the subtitles do not have %q:\n%s", part, plain)
 		}
 	}
 	if probe, err := exec.LookPath("ffprobe"); err == nil {
-		out, _ := exec.Command(probe, "-v", "error", "-show_entries", "format=duration:chapter=start_time:chapter_tags=title",
+		out, _ := exec.Command(probe, "-v", "error", "-show_entries", "format=duration:format_tags=title,comment:chapter=start_time:chapter_tags=title",
 			"-of", "default=noprint_wrappers=1", path).CombinedOutput()
-		for _, part := range []string{"duration=12.000000", "start_time=0.000000", "TAG:title=Recorded Steps", "start_time=3.000000",
-			"start_time=4.000000", "start_time=9.000000", "TAG:title=Step 2: Step number 2 of three"} {
+		for _, part := range []string{"duration=9.000000", "start_time=0.000000", "TAG:title=Step 1: Step number 1 of three", "start_time=1.000000",
+			"TAG:title=Step 2: Step number 2 of three", "start_time=6.000000", "TAG:title=Recorded Steps", "TAG:comment=Recorded on ", ", 3 steps. Windows."} {
 			if !strings.Contains(string(out), part) {
 				t.Errorf("ffprobe does not tell %q:\n%s", part, out)
 			}
 		}
 	}
 
-	// Without steps the video is the title.
+	// Without steps the video is one dark picture.
 	empty := New("Windows", "psr4win test")
 	empty.Stop()
 	f, _ = os.Create(path)
-	if err := empty.WriteMP4(f, nil); err != nil {
+	if err := empty.WriteMP4(f); err != nil {
 		t.Errorf("a video of no steps: %v", err)
 	}
 	f.Close()
@@ -670,24 +657,21 @@ func TestVideo(t *testing.T) {
 
 func TestVideoSize(t *testing.T) {
 	for _, c := range []struct {
-		w, h             int
-		caption          bool
-		width, height    int
-		captionH, shrink int
+		w, h                  int
+		width, height, shrink int
 	}{
-		{1280, 800, true, 1280, 890, 90, 1},
-		{1280, 800, false, 1280, 800, 0, 1},
-		{1919, 1079, true, 1920, 1216, 136, 1},
-		{321, 201, true, 322, 274, 72, 1},
-		{3840, 2160, true, 3840, 2380, 220, 1},
-		{0, 0, true, 1280, 810, 90, 1},
+		{1280, 800, 1280, 800, 1},
+		{1919, 1079, 1920, 1080, 1},
+		{321, 201, 322, 202, 1},
+		{3840, 2160, 3840, 2160, 1},
+		{0, 0, 1280, 720, 1},
 		// Two screens of 4K next to each other are more than a video can be.
-		{7680, 2160, true, 3840, 1300, 220, 2},
+		{7680, 2160, 3840, 1080, 2},
 	} {
-		width, height, captionH, shrink := videoSize(c.w, c.h, c.caption)
-		if width != c.width || height != c.height || captionH != c.captionH || shrink != c.shrink {
-			t.Errorf("videoSize(%d, %d, %v) = %d, %d, %d, %d; want %d, %d, %d, %d", c.w, c.h, c.caption,
-				width, height, captionH, shrink, c.width, c.height, c.captionH, c.shrink)
+		width, height, shrink := videoSize(c.w, c.h)
+		if width != c.width || height != c.height || shrink != c.shrink {
+			t.Errorf("videoSize(%d, %d) = %d, %d, %d; want %d, %d, %d", c.w, c.h,
+				width, height, shrink, c.width, c.height, c.shrink)
 		}
 	}
 	// Made smaller, a picture is the average of its pixels.

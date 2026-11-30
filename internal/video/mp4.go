@@ -5,12 +5,17 @@ import (
 	"errors"
 	"image"
 	"io"
+	"slices"
 	"time"
 )
 
 // Writer writes pictures to an MP4 file, each shown for its own time, with
 // a text for each as a subtitle.
 type Writer struct {
+	// Title and Comment are what the file tells about itself, to players
+	// and to the properties of the file.
+	Title, Comment string
+
 	w   io.WriteSeeker
 	enc *encoder
 	err error
@@ -192,8 +197,14 @@ func (v *Writer) timesBox() []byte {
 
 // tx3g is how the subtitles look, for the players that go by it: white, 18
 // high, in the middle at the bottom.
+//
+// The display flags say that some of the texts are forced, which none of
+// them is marked as. It is there for VLC, which shows a subtitle track of an
+// MP4 file without being asked only when it has this flag, and the texts
+// are half of what a recording tells. They can be turned off as any
+// subtitles can.
 var tx3g = []byte{
-	0, 0, 0, 0, // display flags
+	0x40, 0, 0, 0, // display flags
 	1, 0xFF, // in the middle, at the bottom
 	0, 0, 0, 0, // background
 	0, 0, 0, 0, 0, 0, 0, 0, // the box of the text: all of the track
@@ -223,10 +234,15 @@ func (v *Writer) subtitles(stamp, duration []byte, offset uint32, sizes []uint32
 		full("mdhd", 0, 0, stamp, stamp, u32(timescale), duration, u16(0x15C7), u16(0)), // language: English
 		full("hdlr", 0, 0, u32(0), []byte("sbtl"), make([]byte, 12), []byte("Steps\x00")),
 		minf)
+	// The texts are in a band at the bottom of the picture, for the players
+	// that go by where the track is.
+	band := min(max(v.enc.height*15/100, 60), v.enc.height)
+	place := slices.Clone(matrix)
+	place[7] = u32(uint32(v.enc.height-band) << 16)
 	return box("trak",
 		full("tkhd", 0, 3, stamp, stamp, u32(2), u32(0), duration, make([]byte, 8),
-			u16(0), u16(0), u16(0), u16(0), concat(matrix...),
-			u32(uint32(v.enc.width)<<16), u32(60<<16)),
+			u16(0), u16(0), u16(0), u16(0), concat(place...),
+			u32(uint32(v.enc.width)<<16), u32(uint32(band)<<16)),
 		mdia)
 }
 
@@ -280,6 +296,7 @@ func (v *Writer) moov(subOffset uint32, subSizes []uint32) []byte {
 	mvhd := full("mvhd", 0, 0, stamp, stamp, u32(timescale), duration, u32(0x10000), u16(0x100), make([]byte, 10),
 		concat(matrix...), make([]byte, 24), u32(3))
 	parts := [][]byte{mvhd, trak}
+	var user []byte // what the file tells about itself
 	if len(subSizes) > 0 {
 		parts = append(parts, v.subtitles(stamp, duration, subOffset, subSizes))
 	}
@@ -296,7 +313,23 @@ func (v *Writer) moov(subOffset uint32, subSizes []uint32) []byte {
 			}
 			chpl = append(chpl, concat(u64(m.at*10000), []byte{byte(len(name))}, []byte(name))...)
 		}
-		parts = append(parts, box("udta", full("chpl", 1, 0, u32(0), chpl)))
+		user = append(user, full("chpl", 1, 0, u32(0), chpl)...)
+	}
+	if v.Title != "" || v.Comment != "" {
+		// As iTunes began and all players read: a list of items, each a
+		// name with its text in UTF-8.
+		var items []byte
+		for _, item := range [][2]string{{"\xA9nam", v.Title}, {"\xA9cmt", v.Comment}} {
+			if item[1] != "" {
+				items = append(items, box(item[0], box("data", u32(1), u32(0), []byte(item[1])))...)
+			}
+		}
+		user = append(user, full("meta", 0, 0,
+			full("hdlr", 0, 0, u32(0), []byte("mdirappl"), make([]byte, 9)),
+			box("ilst", items))...)
+	}
+	if len(user) > 0 {
+		parts = append(parts, box("udta", user))
 	}
 	return box("moov", parts...)
 }
