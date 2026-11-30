@@ -7,6 +7,11 @@
 #
 #   ./run.sh
 #
+# Arguments are passed to the program. With --demo it opens with a made-up
+# recording and saves nothing:
+#
+#   ./run.sh --demo
+#
 # Wine keeps its own %APPDATA%, so the settings are stored in
 # ~/.wine/drive_c/users/$USER/AppData/Roaming/psr4win.
 set -e

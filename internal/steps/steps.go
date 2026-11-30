@@ -207,7 +207,12 @@ type Recording struct {
 // New starts a recording. system names the Windows it is made on and
 // program the version of psr4win; both end up in the files.
 func New(system, program string) *Recording {
-	return &Recording{started: time.Now(), system: system, program: program}
+	return NewAt(time.Now(), system, program)
+}
+
+// NewAt is New for a recording that began at another time than now.
+func NewAt(started time.Time, system, program string) *Recording {
+	return &Recording{started: started, system: system, program: program}
 }
 
 // Stop sets the time at which the recording ended.

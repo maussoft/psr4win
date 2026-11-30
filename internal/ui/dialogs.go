@@ -144,7 +144,7 @@ func (a *App) showSettings() {
 		a.cfg.Area = areas[max(0, min(area.SelectedIndex(), len(areas)-1))]
 		a.cfg.Format = formats[max(0, min(format.SelectedIndex(), len(formats)-1))]
 		a.cfg.Typed, a.cfg.OpenSaved = typed.IsChecked(), open.IsChecked()
-		a.cfg.Save(a.cfgDir)
+		a.keepSettings()
 		closeModal(wnd)
 	})
 	wnd.ShowModal()

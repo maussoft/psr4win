@@ -6,6 +6,8 @@ type, with a screenshot of every step, and makes one file of that to send to
 whoever has to solve the problem. Written in Go with
 [Windigo](https://github.com/rodrigocfd/windigo).
 
+![psr4win](screenshot.png)
+
 It works like the original: Start Record, do the steps that show the problem,
 Stop Record, Export. The differences are in what you get. The recording is
 one small video file that any player shows and that cannot hold a script or
@@ -244,12 +246,19 @@ without a mark and Esc cancels the comment.
     psr4win /start
     psr4win /start /output C:\Temp\steps.mp4
     psr4win /stop
+    psr4win --demo
 
 `/start` starts to record right away. With `/output` the recording is
 exported to that file when it stops, and psr4win exits. `/stop` stops the
 psr4win that is recording, from a script or another program; it exits with 1
 when there is none. The options of psr.exe that are not listed here are
 accepted and ignored.
+
+`--demo` is for screenshots of psr4win itself: it opens with a recording
+that is made up, of a program that does not exist, and with the settings of
+a first run. Nothing is recorded for it. The saved settings are not read and
+not changed, so it is safe to use next to a real install. The demo can be
+edited and exported like any recording.
 
 ## Install
 
@@ -314,7 +323,8 @@ that Windows reports are in the real pixels of every screen.
 `run.sh` builds `psr4win.exe` and runs it with Wine. Wine has its own
 `%APPDATA%`, so the settings there are kept apart from a real install.
 `PSR4WIN_THEME=dark ./run.sh` shows the dark colours. Wine draws the menu bar
-itself, always white, and has no dark menus and scrollbars.
+itself, always white, and has no dark menus and scrollbars. `./run.sh --demo`
+opens with the made-up recording that the screenshot above shows.
 
 Under Wine psr4win records the programs that run in the same Wine, for example
 with `wine explorer /desktop=test,1280x800 psr4win.exe` and `wine explorer
@@ -372,7 +382,8 @@ token from the SimplySign mobile app. SimplySign Desktop is not needed.
   starting and stopping, the bar, the list of steps and the edits of them,
   `preview.go` what the window draws, `boxes.go` drawing masking boxes on a
   screenshot, `overlay.go` marking the area of a comment, `files.go` exporting,
-  `dialogs.go` the settings and the text dialogs, `theme.go` light and dark.
+  `dialogs.go` the settings and the text dialogs, `theme.go` light and dark,
+  `demo.go` the made-up recording of `--demo`.
 - `internal/config`, `internal/update`: settings and the update check.
 
 ## License

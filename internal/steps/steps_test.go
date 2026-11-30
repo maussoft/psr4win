@@ -655,6 +655,29 @@ func TestVideo(t *testing.T) {
 	f.Close()
 }
 
+// A recording can be made that began before now, as the demo is.
+func TestNewAt(t *testing.T) {
+	began := time.Now().Add(-30 * time.Second)
+	r := NewAt(began, "Windows", "psr4win test")
+	if !r.Started().Equal(began) {
+		t.Errorf("started at %v, want %v", r.Started(), began)
+	}
+	for _, at := range []time.Duration{4 * time.Second, 10 * time.Second} {
+		r.Add(&Step{Time: began.Add(at), Text: "step"})
+	}
+	r.Stop()
+	if s, _ := r.Step(1); s.At != 10*time.Second {
+		t.Errorf("the second step is at %v, want 10s", s.At)
+	}
+	// The first until the second, the last until the recording stopped.
+	if got := r.Shown(0); got != 6*time.Second {
+		t.Errorf("the first step is shown for %v, want 6s", got)
+	}
+	if got := r.Shown(1); got < 20*time.Second || got > 21*time.Second {
+		t.Errorf("the last step is shown for %v, want 20s", got)
+	}
+}
+
 func TestVideoSize(t *testing.T) {
 	for _, c := range []struct {
 		w, h                  int

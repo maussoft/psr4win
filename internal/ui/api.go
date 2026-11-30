@@ -135,6 +135,7 @@ const (
 	mfSeparator = 0x0800
 
 	dtCenter     = 0x0001
+	dtRight      = 0x0002
 	dtVCenter    = 0x0004
 	dtWordBreak  = 0x0010
 	dtSingleLine = 0x0020

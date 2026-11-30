@@ -77,6 +77,7 @@ const (
 type Options struct {
 	Start  bool   // start to record right away
 	Output string // export the recording to this file when it stops, and exit
+	Demo   bool   // open with a recording that is made up, and keep no settings
 }
 
 // App is the main window with its recording.
@@ -167,7 +168,10 @@ func Stop() bool {
 func Run(version string, opts Options) int {
 	a := &App{version: version, opts: opts, shown: -1, dpi: 96}
 	a.cfgDir, _ = config.Dir()
-	a.cfg = config.Load(a.cfgDir)
+	a.cfg = config.Default()
+	if !opts.Demo {
+		a.cfg = config.Load(a.cfgDir)
+	}
 	a.openLog()
 	initTheme()
 
@@ -298,6 +302,9 @@ func (a *App) events() {
 		return 0
 	})
 	on.Wm(wmStart, func(_ ui.Wm) uintptr {
+		if a.opts.Demo {
+			a.demo()
+		}
 		if a.opts.Start {
 			a.start()
 		}
@@ -614,7 +621,15 @@ func (a *App) saveSettings() {
 		a.cfg.Width, a.cfg.Height = int(rc.Right-rc.Left), int(rc.Bottom-rc.Top)
 		a.cfg.Maximized = h.IsZoomed()
 	}
-	a.cfg.Save(a.cfgDir)
+	a.keepSettings()
+}
+
+// keepSettings writes the settings to their file. The demo does not: it
+// runs with the settings of a first run and leaves those of the user alone.
+func (a *App) keepSettings() {
+	if !a.opts.Demo {
+		a.cfg.Save(a.cfgDir)
+	}
 }
 
 // count is the number of recorded steps.
