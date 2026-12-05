@@ -6,7 +6,7 @@ import (
 	"image"
 	"time"
 
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/win"
 )
 

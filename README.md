@@ -263,7 +263,7 @@ edited and exported like any recording.
 ## Install
 
 Download `psr4win-<version>-amd64.msi` from the
-[releases](https://github.com/mevdschee/psr4win/releases) and run it. It
+[releases](https://github.com/maussoft/psr4win/releases) and run it. It
 installs `psr4win.exe` in `%LOCALAPPDATA%\Programs\psr4win` and adds a
 "psr4win" shortcut to the Start menu. It installs for the current user only,
 so it does not need admin rights. Newer versions replace older ones. The

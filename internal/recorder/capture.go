@@ -6,8 +6,8 @@ import (
 	"image"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/config"
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/config"
+	"github.com/maussoft/psr4win/internal/steps"
 )
 
 // maxWaiting is how many bytes of screenshots may wait to be made into

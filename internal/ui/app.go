@@ -12,9 +12,9 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/config"
-	"github.com/mevdschee/psr4win/internal/recorder"
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/config"
+	"github.com/maussoft/psr4win/internal/recorder"
+	"github.com/maussoft/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
@@ -23,8 +23,8 @@ import (
 
 const (
 	appName = "psr4win"
-	repoURL = "https://github.com/mevdschee/psr4win"
-	author  = "Maurits van der Schee"
+	repoURL = "https://github.com/maussoft/psr4win"
+	author  = "Maussoft B.V."
 	iconId  = 1 // RT_GROUP_ICON "#1" in winres/winres.json
 
 	// windowClass is the class of the main window, by which "psr4win

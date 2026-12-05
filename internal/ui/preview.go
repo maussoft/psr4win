@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/win"
 )

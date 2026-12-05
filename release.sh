@@ -55,7 +55,7 @@ if ! command -v ssctl >/dev/null || ! ssctl info >/dev/null; then
 fi
 sign() {
 	[ -n "$signing" ] || return 0
-	ssctl sign --name psr4win --url https://github.com/mevdschee/psr4win "$1"
+	ssctl sign --name psr4win --url https://github.com/maussoft/psr4win "$1"
 }
 
 # Bump the version.

@@ -21,7 +21,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/steps"
 )
 
 // element is what is under the pointer.

@@ -14,8 +14,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/config"
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/config"
+	"github.com/maussoft/psr4win/internal/steps"
 	"golang.org/x/sys/windows"
 )
 

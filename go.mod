@@ -1,4 +1,4 @@
-module github.com/mevdschee/psr4win
+module github.com/maussoft/psr4win
 
 go 1.27.3
 

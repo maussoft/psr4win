@@ -5,7 +5,7 @@ package ui
 import (
 	"strings"
 
-	"github.com/mevdschee/psr4win/internal/config"
+	"github.com/maussoft/psr4win/internal/config"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 )

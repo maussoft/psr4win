@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/mevdschee/psr4win/internal/video"
+	"github.com/maussoft/psr4win/internal/video"
 )
 
 // A recording is exported as a video: the screenshots one after the other.

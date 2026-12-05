@@ -10,8 +10,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/mevdschee/psr4win/internal/recorder"
-	"github.com/mevdschee/psr4win/internal/steps"
+	"github.com/maussoft/psr4win/internal/recorder"
+	"github.com/maussoft/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
