@@ -7,7 +7,7 @@
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="psr4win" Language="1033" Version="$(var.Version)"
-           Manufacturer="Maurits van der Schee" UpgradeCode="980EA9B8-67CA-4451-B81D-635C9C9E27E8">
+           Manufacturer="Maussoft B.V." UpgradeCode="980EA9B8-67CA-4451-B81D-635C9C9E27E8">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
              Description="psr4win $(var.Version)" Comments="Records the steps that show a problem, with screenshots"/>
     <Media Id="1" Cabinet="psr4win.cab" EmbedCab="yes"/>
