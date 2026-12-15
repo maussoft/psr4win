@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/maussoft/psr4win/internal/diag"
 	"github.com/maussoft/psr4win/internal/steps"
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/win"
@@ -87,6 +88,7 @@ func (a *App) write(path string, open bool) bool {
 		path = abs
 	}
 	path = videoPath(path)
+	logged := diag.File("export", path)
 	restore := waitCursor()
 	tmp := path + ".psr4win.tmp"
 	f, err := os.Create(tmp)
@@ -103,6 +105,7 @@ func (a *App) write(path string, open bool) bool {
 		}
 	}
 	restore()
+	logged(err)
 	if err != nil {
 		a.wnd.Hwnd().MessageBox("Cannot export to "+path+".\n\n"+reason(err), appName, co.MB_ICONEXCLAMATION)
 		return false

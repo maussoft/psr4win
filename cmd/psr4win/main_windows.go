@@ -9,7 +9,9 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/maussoft/psr4win/internal/diag"
 	"github.com/maussoft/psr4win/internal/ui"
+	"github.com/maussoft/psr4win/internal/update"
 	"github.com/rodrigocfd/windigo/co"
 	wui "github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
@@ -23,6 +25,7 @@ func main() {
 
 	defer func() {
 		if r := recover(); r != nil {
+			diag.Crash(r, debug.Stack())
 			wui.MsgError(nil, "psr4win", "psr4win crashed", fmt.Sprintf("%v\n\n%s", r, debug.Stack()))
 			os.Exit(2)
 		}
@@ -36,12 +39,13 @@ func main() {
 		}
 		return
 	}
+	diag.Start("psr4win", version, update.Verify)
 
 	// COM is needed for the file dialog.
 	win.CoInitializeEx(co.COINIT_APARTMENTTHREADED | co.COINIT_DISABLE_OLE1DDE)
 	defer win.CoUninitialize()
 
-	os.Exit(ui.Run(version, opts))
+	diag.Exit(ui.Run(version, opts))
 }
 
 // parseArgs reads the command line, which is the one of psr.exe as far as

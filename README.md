@@ -304,6 +304,10 @@ recorded, the window position and the folder of the last file) are in
 it is written to disk before you export it. The only network access is the
 update check you start yourself.
 
+psr4win keeps no log. When you record a problem in bugs4win, psr4win sends to
+it what you do and what it does, with pictures of its windows, until you stop the
+recording. What you type in password boxes is left out.
+
 ## Build (on Linux)
 
 Install the tools once:
