@@ -330,6 +330,9 @@ that Windows reports are in the real pixels of every screen.
 itself, always white, and has no dark menus and scrollbars. `./run.sh --demo`
 opens with the made-up recording that the screenshot above shows.
 
+`./screenshot.sh` makes the picture in this readme, with `--demo`
+in Wine and the title bar of Windows 11 drawn around it.
+
 Under Wine psr4win records the programs that run in the same Wine, for example
 with `wine explorer /desktop=test,1280x800 psr4win.exe` and `wine explorer
 /desktop=test,1280x800 notepad`. Wine 9 has no windows that stay on top, so the
